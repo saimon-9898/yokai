@@ -35,8 +35,22 @@ jobs:
     - name: Grant execute permission for gradlew
       run: chmod +x gradlew
 
+    # Two invocations on purpose: the Kotlin compile daemon stays resident (holding
+    # gigabytes) after compilation, and the following dex/resource stages then get the
+    # runner OOM-killed at peak memory. Compile first, kill the daemons, then package
+    # with the compile outputs UP-TO-DATE so no Kotlin daemon is respawned.
+    - name: Compile app
+      run: ./gradlew :app:compileDebugKotlin --no-daemon --stacktrace --no-parallel --max-workers=1 -Dorg.gradle.jvmargs=-Xmx3g -Dkotlin.daemon.jvmargs=-Xmx4g
+
+    - name: Free compiler daemons before packaging
+      run: |
+        pkill -f KotlinCompileDaemon || true
+        pkill -f aapt2 || true
+        sleep 5
+        free -h
+
     - name: Build Debug APK
-      run: ./gradlew assembleDebug --no-daemon --stacktrace --no-parallel --max-workers=1 -Dorg.gradle.jvmargs=-Xmx3g -Dkotlin.daemon.jvmargs=-Xmx4g
+      run: ./gradlew assembleDebug --no-daemon --stacktrace --no-parallel --max-workers=1 -Dorg.gradle.jvmargs=-Xmx3g -Dkotlin.daemon.jvmargs=-Xmx3g
 
     - name: List APK outputs
       run: find app/build/outputs/apk -name "*.apk" -type f
