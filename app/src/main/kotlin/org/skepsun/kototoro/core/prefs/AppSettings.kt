@@ -317,7 +317,10 @@ class AppSettings @Inject constructor(@ApplicationContext private val context: C
     }
 
     var aiAgentApiBaseUrl: String
-        get() = prefs.getString(KEY_AI_AGENT_BASE_URL, "https://api.openai.com/v1").orEmpty()
+        // Default backend: OpenCode Console (Zen) OpenAI-compatible inference API.
+        // The user pastes their own Console API key in AI agent settings; any other
+        // OpenAI-compatible endpoint (OpenAI, OpenRouter, LAN server) can be entered instead.
+        get() = prefs.getString(KEY_AI_AGENT_BASE_URL, "https://opencode.ai/inference/openai/v1").orEmpty()
         set(value) = prefs.edit { putString(KEY_AI_AGENT_BASE_URL, value.trim()) }
 
     var aiAgentApiKey: String
@@ -325,7 +328,8 @@ class AppSettings @Inject constructor(@ApplicationContext private val context: C
         set(value) = prefs.edit { putString(KEY_AI_AGENT_API_KEY, value.trim()) }
 
     var aiAgentModel: String
-        get() = prefs.getString(KEY_AI_AGENT_MODEL, "").orEmpty()
+        // Cheap tool-calling model on the OpenCode Console chat-completions endpoint.
+        get() = prefs.getString(KEY_AI_AGENT_MODEL, "deepseek-v4.1-flash").orEmpty()
         set(value) = prefs.edit { putString(KEY_AI_AGENT_MODEL, value.trim()) }
 
     /** When true, the in-app AI agent asks the user before every write action (download, favourite changes, ...). */

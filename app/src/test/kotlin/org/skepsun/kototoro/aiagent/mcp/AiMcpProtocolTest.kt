@@ -130,5 +130,14 @@ class AiMcpProtocolTest {
             "http://192.168.1.20:1234/v1/models",
             AiChatClient.modelsUrl("http://192.168.1.20:1234/v1"),
         )
+        // OpenCode Console (Zen): chat completions under /inference/openai/v1, models at /inference/v1/models
+        assertEquals(
+            "https://opencode.ai/inference/openai/v1/chat/completions",
+            AiChatClient.chatCompletionsUrl("https://opencode.ai/inference/openai/v1"),
+        )
+        assertEquals(
+            "https://opencode.ai/inference/v1/models",
+            AiChatClient.modelsUrl("https://opencode.ai/inference/openai/v1"),
+        )
     }
 }

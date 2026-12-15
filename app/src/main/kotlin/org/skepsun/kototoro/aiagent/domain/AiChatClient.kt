@@ -42,7 +42,7 @@ class AiChatClient @Inject constructor(
             put("model", model)
             put("messages", messages)
             if (tools != null) put("tools", tools)
-            put("temperature", 0.2)
+            // No temperature: several reasoning models reject non-default temperatures.
         }
         val request = requestBuilder(chatCompletionsUrl(baseUrl), apiKey)
             .post(body.toString().toRequestBody("application/json".toMediaType()))
@@ -99,7 +99,9 @@ class AiChatClient @Inject constructor(
         fun modelsUrl(baseUrl: String): String {
             val base = baseUrl.trim().trimEnd('/')
             return when {
-                base.isEmpty() -> "https://api.openai.com/v1/models"
+                base.isEmpty() -> "https://opencode.ai/inference/v1/models"
+                // OpenCode Console inference API lists models one level up from the OpenAI surface.
+                "/inference/openai/v1" in base -> base.replace("/inference/openai/v1", "/inference/v1") + "/models"
                 base.endsWith("/chat/completions") -> base.removeSuffix("/chat/completions") + "/models"
                 base.endsWith("/v1") -> "$base/models"
                 else -> "$base/v1/models"
