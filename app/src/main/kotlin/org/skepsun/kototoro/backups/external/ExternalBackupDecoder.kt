@@ -4,6 +4,9 @@ import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
+import android.os.Build
+import android.provider.DocumentsContract
+import android.provider.MediaStore
 import dagger.hilt.android.qualifiers.ApplicationContext
 import okio.BufferedSource
 import okio.buffer
@@ -11,7 +14,9 @@ import okio.source
 import org.skepsun.kototoro.core.util.LibArchiveUtils
 import org.skepsun.kototoro.core.util.readEntryBytes
 import java.io.File
+import java.io.FileInputStream
 import java.io.IOException
+import java.io.InputStream
 import java.util.zip.ZipException
 import java.util.zip.ZipFile
 import java.util.zip.ZipInputStream
@@ -46,8 +51,7 @@ class ExternalBackupDecoder @Inject constructor(
      * text to the shared [decodeUsagiBackupSections] rules.
      */
     private fun decodeUsagiBackup(uri: Uri): ExternalBackupPayload {
-        val inputStream = context.contentResolver.openInputStream(uri)
-            ?: throw IOException("Unable to open backup file")
+        val inputStream = openBackupInputStream(uri)
         val sections = LinkedHashMap<String, String>()
         try {
             ZipInputStream(inputStream.buffered()).use { zip ->
@@ -70,9 +74,83 @@ class ExternalBackupDecoder @Inject constructor(
         return decodeUsagiBackupSections(sections)
     }
 
+    /**
+     * Opens a shared backup stream. Other apps often share media files without a URI grant
+     * (`content://media/...`), which makes the externalstorage provider throw a
+     * [SecurityException] on open; resolve those to their real file path and read the file
+     * directly when the app otherwise has storage access.
+     */
+    private fun openBackupInputStream(uri: Uri): InputStream {
+        try {
+            context.contentResolver.openInputStream(uri)?.let { return it }
+        } catch (e: SecurityException) {
+            resolveReadableBackupPath(uri)?.let { path ->
+                runCatching { return FileInputStream(path) }
+            }
+            throw IOException(
+                "No access to the shared backup file $uri. " +
+                    "Grant storage permission or pick the file with the file picker instead.",
+                e,
+            )
+        }
+        throw IOException("Unable to open backup file")
+    }
+
+    private fun resolveReadableBackupPath(uri: Uri): String? {
+        val mediaUri = resolveMediaContentUri(uri) ?: return null
+        // Direct query on the file URI first; if the provider refuses that without a grant,
+        // look the row up by _id on the primary volume (works with all-files access) and
+        // read the file directly instead of through the media provider.
+        val path = queryDataColumn(mediaUri)
+            ?: mediaIdOf(uri)?.let { mediaId ->
+                val base = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                } else {
+                    @Suppress("DEPRECATION")
+                    MediaStore.Files.getContentUri("external_primary")
+                }
+                queryDataColumn(base, "${MediaStore.MediaColumns._ID}=?", arrayOf(mediaId))
+            }
+        return path?.takeIf { File(it).canRead() }
+    }
+
+    private fun queryDataColumn(target: Uri, selection: String? = null, args: Array<String>? = null): String? =
+        runCatching {
+            context.contentResolver.query(
+                target,
+                arrayOf(MediaStore.MediaColumns.DATA),
+                selection,
+                args,
+                null,
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0) else null
+            }
+        }.getOrNull()
+
+    private fun mediaIdOf(uri: Uri): String? {
+        uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotEmpty() && it.all(Char::isDigit) }
+            ?.let { return it }
+        return runCatching { DocumentsContract.getDocumentId(uri).substringAfter(':', "") }
+            .getOrNull()?.takeIf { it.isNotEmpty() }
+    }
+
+    private fun resolveMediaContentUri(uri: Uri): Uri? {
+        if (uri.authority == "com.android.providers.media.documents") {
+            val docId = runCatching { DocumentsContract.getDocumentId(uri) }.getOrNull() ?: return null
+            val mediaId = docId.substringAfter(':', docId)
+            val base = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            } else {
+                @Suppress("DEPRECATION")
+                MediaStore.Files.getContentUri("external_primary")
+            }
+            return base.buildUpon().appendPath(mediaId).build()
+        }
+        return uri.takeIf { it.scheme == "content" && it.authority.orEmpty().contains("media") }
+    }
+
     private inline fun <T> openBackupSource(uri: Uri, block: (BufferedSource) -> T): T {
-        val inputStream = context.contentResolver.openInputStream(uri)
-            ?: throw IOException("Unable to open backup file")
+        val inputStream = openBackupInputStream(uri)
         return inputStream.source().buffer().use(block)
     }
 

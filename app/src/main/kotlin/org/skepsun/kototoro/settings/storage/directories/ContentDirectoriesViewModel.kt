@@ -95,12 +95,13 @@ class ContentDirectoriesViewModel @Inject constructor(
         loadingJob = launchLoadingJob(Dispatchers.Default) {
             try {
                 prevJob?.cancelAndJoin()
-                // Emit rows first with placeholder sizes: walking a whole SAF tree to compute
+                // Emit rows first with cached sizes: walking a whole SAF tree to compute
                 // sizes blocks the list for minutes on large libraries and restarts from zero
-                // on every visit. Sizes are filled in afterwards, kind by kind.
-                val manga = loadItems(StorageContentKind.MANGA, withSize = false)
-                val novel = loadItems(StorageContentKind.NOVEL, withSize = false)
-                val video = loadItems(StorageContentKind.VIDEO, withSize = false)
+                // on every visit. Sizes are refreshed in the background afterwards, kind by
+                // kind, and persisted so reopening this screen is instant.
+                val manga = loadItems(StorageContentKind.MANGA)
+                val novel = loadItems(StorageContentKind.NOVEL)
+                val video = loadItems(StorageContentKind.VIDEO)
                 mangaItems.value = manga
                 novelItems.value = novel
                 videoItems.value = video
@@ -117,7 +118,6 @@ class ContentDirectoriesViewModel @Inject constructor(
     private suspend fun LocalStorageRoot.toDirectoryModelSafe(
         downloadRoot: LocalStorageRoot?,
         isAppPrivate: Boolean,
-        withSize: Boolean,
     ): DirectoryConfigModel? = try {
         DirectoryConfigModel(
             title = storageManager.getDirectoryDisplayName(this, isFullPath = false),
@@ -125,14 +125,14 @@ class ContentDirectoriesViewModel @Inject constructor(
             isDefault = this == downloadRoot,
             isAccessible = isReadable() && isWriteable(),
             isAppPrivate = isAppPrivate,
-            size = if (withSize) computeSize() else 0L,
+            size = cachedSize(this),
             available = storageManager.computeAvailableSize(this),
         )
     } catch (_: Exception) {
         null
     }
 
-    private suspend fun loadItems(kind: StorageContentKind, withSize: Boolean): List<DirectoryConfigModel> {
+    private suspend fun loadItems(kind: StorageContentKind): List<DirectoryConfigModel> {
         val downloadRoot = when (kind) {
             StorageContentKind.MANGA -> storageManager.getDefaultWriteableRoot()
             StorageContentKind.NOVEL -> storageManager.getDefaultNovelWriteableRoot()
@@ -142,17 +142,63 @@ class ContentDirectoriesViewModel @Inject constructor(
             root.toDirectoryModelSafe(
                 downloadRoot = downloadRoot,
                 isAppPrivate = root.rawFile?.absolutePath?.contains(context.packageName) == true,
-                withSize = withSize,
             )
         }
     }
 
-    private fun withComputedSizes(items: List<DirectoryConfigModel>): List<DirectoryConfigModel> =
-        items.map { item ->
-            runCatching { item.copy(size = item.root.computeSize()) }.getOrDefault(item)
+    private fun withComputedSizes(items: List<DirectoryConfigModel>): List<DirectoryConfigModel> {
+        val docIds = items.associate { it.root to documentIdOf(it.root.uri) }
+        return items.map { item ->
+            val ownId = docIds[item.root]
+            val isAncestorOfAnother = ownId != null && items.any { other ->
+                other != item && docIds[other.root]?.startsWith("$ownId/") == true
+            }
+            if (isAncestorOfAnother || isCacheFresh(item.root)) {
+                item
+            } else {
+                runCatching {
+                    val size = item.root.computeSize()
+                    saveCachedSize(item.root, size)
+                    item.copy(size = size)
+                }.getOrDefault(item)
+            }
         }
+    }
 
     private fun LocalStorageRoot.computeSize(): Long {
         return file.computeTreeSize()
+    }
+
+    private val sizePrefs by lazy {
+        context.getSharedPreferences(PREFS_DIRECTORY_SIZES, Context.MODE_PRIVATE)
+    }
+
+    private fun cachedSize(root: LocalStorageRoot): Long =
+        if (sizePrefs.getLong(root.key + TS_SUFFIX, 0L) > 0L) sizePrefs.getLong(root.key, 0L) else 0L
+
+    private fun isCacheFresh(root: LocalStorageRoot): Boolean {
+        val cachedAt = sizePrefs.getLong(root.key + TS_SUFFIX, 0L)
+        return cachedAt > 0L && System.currentTimeMillis() - cachedAt < SIZE_CACHE_TTL_MS
+    }
+
+    private fun saveCachedSize(root: LocalStorageRoot, size: Long) {
+        sizePrefs.edit()
+            .putLong(root.key, size)
+            .putLong(root.key + TS_SUFFIX, System.currentTimeMillis())
+            .apply()
+    }
+
+    private fun documentIdOf(uri: Uri): String? = runCatching {
+        if (android.provider.DocumentsContract.isTreeUri(uri)) {
+            android.provider.DocumentsContract.getTreeDocumentId(uri)
+        } else {
+            android.provider.DocumentsContract.getDocumentId(uri)
+        }
+    }.getOrNull()
+
+    private companion object {
+        const val PREFS_DIRECTORY_SIZES = "directory_sizes"
+        const val TS_SUFFIX = "\u0000ts"
+        const val SIZE_CACHE_TTL_MS = 7L * 24 * 60 * 60 * 1000
     }
 }
