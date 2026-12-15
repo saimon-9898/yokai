@@ -23,6 +23,21 @@ jobs:
         java-version: '17'
         cache: 'gradle'
 
+    # Stable debug signing: CI runners generate a fresh debug key per run, so every
+    # new APK conflicts with the previously installed one ("package conflicts with an
+    # existing package"). Install the shared keystore from secrets when present.
+    - name: Install stable debug signing key
+      env:
+        YOKAI_DEBUG_KEYSTORE_B64: ${{ secrets.YOKAI_DEBUG_KEYSTORE_B64 }}
+      run: |
+        if [ -n "$YOKAI_DEBUG_KEYSTORE_B64" ]; then
+          mkdir -p "$HOME/.android"
+          printf '%s' "$YOKAI_DEBUG_KEYSTORE_B64" | base64 -d > "$HOME/.android/debug.keystore"
+          echo "Stable debug keystore installed (SHA-256 5D:62:A3:D9:2E:95:4D:74:04:BA:50:90:2F:3E:88:DA:B4:7D:52:7F:0E:A5:2D:7E:44:DD:DC:38:58:9E:7A:3F)"
+        else
+          echo "No stable debug keystore secret; using runner-generated debug key"
+        fi
+
     # The app module compile (Kotlin daemon + Gradle daemon, 6G heaps each in
     # gradle.properties) OOM-kills standard runners mid-compile, and a big swapfile
     # does not fit the runner's free disk. Free disk, then cap daemon heaps/workers
