@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="items">
+        <item quantity="one">%1$d আইটেম</item>
+        <item quantity="other">%1$d টি আইটেম</item>
+    </plurals>
+    <plurals name="new_chapters">
+        <item quantity="one">%1$d টি নতুন পর্ব</item>
+        <item quantity="other">%1$d টি নতুন পর্ব</item>
+    </plurals>
+    <plurals name="days_ago">
+        <item quantity="one">মাত্র %1$d দিন আগে</item>
+        <item quantity="other">%1$d দিন আগে</item>
+    </plurals>
+    <plurals name="months_ago">
+        <item quantity="one">প্রায় %1$d মাস আগে</item>
+        <item quantity="other">%1$d মাস আগে</item>
+    </plurals>
+    <plurals name="chapters">
+        <item quantity="one">%1$d পর্ব</item>
+        <item quantity="other">%1$d টি পর্ব</item>
+    </plurals>
+    <plurals name="hours_ago">
+        <item quantity="one">মাত্র %1$d ঘন্টা আগে</item>
+        <item quantity="other">%1$d ঘন্টা আগে</item>
+    </plurals>
+    <plurals name="minutes_ago">
+        <item quantity="one">মাত্র %1$d মিনিট আগে</item>
+        <item quantity="other">%1$d মিনিট আগে</item>
+    </plurals>
+    <plurals name="minutes">
+        <item quantity="one">%1$d মিনিট</item>
+        <item quantity="other">%1$d টি মিনিট</item>
+    </plurals>
+    <plurals name="hours">
+        <item quantity="one">%1$d ঘন্টা</item>
+        <item quantity="other">%1$d টি ঘন্টা</item>
+    </plurals>
+    <plurals name="feed_timeline_updates">
+        <item quantity="one">%1$dটি আপডেট</item>
+        <item quantity="other">%1$dটি আপডেট</item>
+    </plurals>
+    <plurals name="history_grouped_sources">
+        <item quantity="one">%1$dটি সোর্স</item>
+        <item quantity="other">%1$dটি সোর্স</item>
+    </plurals>
+    <plurals name="home_enabled_sources">
+        <item quantity="one">%1$dটি সোর্স চালু আছে</item>
+        <item quantity="other">%1$dটি সোর্স চালু আছে</item>
+    </plurals>
+    <plurals name="home_updates_new_chapters">
+        <item quantity="one">%1$dটি নতুন অধ্যায়</item>
+        <item quantity="other">%1$dটি নতুন অধ্যায়</item>
+    </plurals>
+    <plurals name="old_chapters_in_total">
+        <item quantity="one">মোট %1$dটি পুরোনো অধ্যায়</item>
+        <item quantity="other">মোট %1$dটি পুরোনো অধ্যায়</item>
+    </plurals>
+    <plurals name="tracker_failed_in_a_row">
+        <item quantity="one">পরপর %1$dবার ব্যর্থ হয়েছে</item>
+        <item quantity="other">পরপর %1$dবার ব্যর্থ হয়েছে</item>
+    </plurals>
+    <plurals name="tracker_failing_titles_summary">
+        <item quantity="one">%1$dটি টাইটেল পরপর %2$dবার বা তার বেশি চেক করতে ব্যর্থ হয়েছে</item>
+        <item quantity="other">%1$dটি টাইটেল পরপর %2$dবার বা তার বেশি চেক করতে ব্যর্থ হয়েছে</item>
+    </plurals>
+    <plurals name="external_import_result_duplicates">
+        <item quantity="one">এই আমদানিতে %1$dটি সম্ভাব্য ডুপ্লিকেট গোষ্ঠী এসেছে।</item>
+        <item quantity="other">এই আমদানিতে %1$dটি সম্ভাব্য ডুপ্লিকেট গোষ্ঠী এসেছে।</item>
+    </plurals>
+    <plurals name="favourites_folder_works">
+        <item quantity="one">%1$d কৰ্ম</item>
+        <item quantity="other">%1$d টি কৰ্ম</item>
+    </plurals>
+    <plurals name="search_failure_count">
+        <item quantity="one">%d ব্যর্থ</item>
+        <item quantity="other">%d ব্যর্থ</item>
+    </plurals>
+    <plurals name="search_result_count">
+        <item quantity="one">%d ফলাফল</item>
+        <item quantity="other">%d টি ফলাফল</item>
+    </plurals>
+    <plurals name="search_result_count_so_far">
+        <item quantity="one">%d ফলাফল এখন পর্যন্ত</item>
+        <item quantity="other">%d টি ফলাফল এখন পর্যন্ত</item>
+    </plurals>
+    <plurals name="search_retrying_sources">
+        <item quantity="one">%d উৎস আবার চেষ্টা করা হচ্ছে…</item>
+        <item quantity="other">%d টি উৎস আবার চেষ্টা করা হচ্ছে…</item>
+    </plurals>
+    <plurals name="search_source_progress">
+        <item quantity="one">%1$d/%2$d উৎস</item>
+        <item quantity="other">%1$d/%2$d টি উৎস</item>
+    </plurals>
+    <plurals name="search_sources_searched">
+        <item quantity="one">%d উৎস অনুসন্ধান করা হয়েছে</item>
+        <item quantity="other">%d টি উৎস অনুসন্ধান করা হয়েছে</item>
+    </plurals>
+</resources>

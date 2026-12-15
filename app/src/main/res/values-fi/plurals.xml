@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="hours_ago">
+        <item quantity="one">%1$d tunti sitten</item>
+        <item quantity="other">%1$d tuntia sitten</item>
+    </plurals>
+    <plurals name="chapters">
+        <item quantity="one">%1$d luku</item>
+        <item quantity="other">%1$d lukua</item>
+    </plurals>
+    <plurals name="minutes_ago">
+        <item quantity="one">%1$d minuutti sitten</item>
+        <item quantity="other">%1$d minuuttia sitten</item>
+    </plurals>
+    <plurals name="items">
+        <item quantity="one">%1$d kohde</item>
+        <item quantity="other">%1$d kohdetta</item>
+    </plurals>
+    <plurals name="new_chapters">
+        <item quantity="one">%1$d uusi luku</item>
+        <item quantity="other">%1$d uutta lukua</item>
+    </plurals>
+    <plurals name="days_ago">
+        <item quantity="one">%1$d päivä sitten</item>
+        <item quantity="other">%1$d päivää sitten</item>
+    </plurals>
+    <plurals name="months_ago">
+        <item quantity="one">%1$d kuukausi sitten</item>
+        <item quantity="other">%1$d kuukausia sitten</item>
+    </plurals>
+    <plurals name="hours">
+        <item quantity="one">%1$d tunti</item>
+        <item quantity="other">%1$d tuntia</item>
+    </plurals>
+    <plurals name="minutes">
+        <item quantity="one">%1$d minuutti</item>
+        <item quantity="other">%1$d minuuttia</item>
+    </plurals>
+    <plurals name="feed_timeline_updates">
+        <item quantity="one">%1$d päivitys</item>
+        <item quantity="other">%1$d päivitystä</item>
+    </plurals>
+    <plurals name="history_grouped_sources">
+        <item quantity="one">%1$d lähde</item>
+        <item quantity="other">%1$d lähdettä</item>
+    </plurals>
+    <plurals name="home_enabled_sources">
+        <item quantity="one">%1$d käytössä oleva lähde</item>
+        <item quantity="other">%1$d käytössä olevaa lähdettä</item>
+    </plurals>
+    <plurals name="home_updates_new_chapters">
+        <item quantity="one">%1$d uusi luku</item>
+        <item quantity="other">%1$d uutta lukua</item>
+    </plurals>
+    <plurals name="old_chapters_in_total">
+        <item quantity="one">Yhteensä %1$d vanha luku</item>
+        <item quantity="other">Yhteensä %1$d vanhaa lukua</item>
+    </plurals>
+    <plurals name="tracker_failed_in_a_row">
+        <item quantity="one">Epäonnistui %1$d kerran peräkkäin</item>
+        <item quantity="other">Epäonnistui %1$d kertaa peräkkäin</item>
+    </plurals>
+    <plurals name="tracker_failing_titles_summary">
+        <item quantity="one">%1$d nimike epäonnistui %2$d tarkistuksessa peräkkäin</item>
+        <item quantity="other">%1$d nimikettä epäonnistui %2$d tarkistuksessa peräkkäin</item>
+    </plurals>
+    <plurals name="external_import_result_duplicates">
+        <item quantity="one">%1$d mahdollinen kaksoiskappaleryhmä tuli tämän tuonnin mukana.</item>
+        <item quantity="other">%1$d mahdollista kaksoiskappaleryhmää tuli tämän tuonnin mukana.</item>
+    </plurals>
+    <plurals name="favourites_folder_works">
+        <item quantity="one">%1$d teos</item>
+        <item quantity="other">%1$d teosta</item>
+    </plurals>
+    <plurals name="search_failure_count">
+        <item quantity="one">%d epäonnistui</item>
+        <item quantity="other">%d epäonnistui</item>
+    </plurals>
+    <plurals name="search_result_count">
+        <item quantity="one">%d tulos</item>
+        <item quantity="other">%d tulosta</item>
+    </plurals>
+    <plurals name="search_result_count_so_far">
+        <item quantity="one">Toistaiseksi %d tulos</item>
+        <item quantity="other">Toistaiseksi %d tulosta</item>
+    </plurals>
+    <plurals name="search_retrying_sources">
+        <item quantity="one">Yritetään uudelleen: %d lähde…</item>
+        <item quantity="other">Yritetään uudelleen: %d lähdettä…</item>
+    </plurals>
+    <plurals name="search_source_progress">
+        <item quantity="one">%1$d/%2$d lähde</item>
+        <item quantity="other">%1$d/%2$d lähdettä</item>
+    </plurals>
+    <plurals name="search_sources_searched">
+        <item quantity="one">%d lähde haettu</item>
+        <item quantity="other">%d lähdettä haettu</item>
+    </plurals>
+</resources>

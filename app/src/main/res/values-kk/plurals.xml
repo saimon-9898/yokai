@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="minutes_ago">
+        <item quantity="one">%1$d минут бұрын</item>
+        <item quantity="other">%1$d минут бұрын</item>
+    </plurals>
+    <plurals name="items">
+        <item quantity="one">%1$d елемент</item>
+        <item quantity="other">%1$d елемент</item>
+    </plurals>
+    <plurals name="chapters">
+        <item quantity="one">%1$d тарау</item>
+        <item quantity="other">%1$d тарау</item>
+    </plurals>
+    <plurals name="new_chapters">
+        <item quantity="one">%1$d жаңа тарау</item>
+        <item quantity="other">%1$d жаңа тарау</item>
+    </plurals>
+    <plurals name="months_ago">
+        <item quantity="one">%1$d ай бұрын</item>
+        <item quantity="other">%1$d ай бұрын</item>
+    </plurals>
+    <plurals name="days_ago">
+        <item quantity="one">%1$d күн бұрын</item>
+        <item quantity="other">%1$d күн бұрын</item>
+    </plurals>
+    <plurals name="hours_ago">
+        <item quantity="one">%1$d сағат бұрын</item>
+        <item quantity="other">%1$d сағат бұрын</item>
+    </plurals>
+    <plurals name="hours">
+        <item quantity="one">%1$d сағат</item>
+        <item quantity="other">%1$d сағат</item>
+    </plurals>
+    <plurals name="minutes">
+        <item quantity="one">%1$d минут</item>
+        <item quantity="other">%1$d минут</item>
+    </plurals>
+    <plurals name="feed_timeline_updates">
+        <item quantity="one">%1$d жаңарту</item>
+        <item quantity="other">%1$d жаңарту</item>
+    </plurals>
+    <plurals name="history_grouped_sources">
+        <item quantity="one">%1$d көз</item>
+        <item quantity="other">%1$d көз</item>
+    </plurals>
+    <plurals name="home_enabled_sources">
+        <item quantity="one">%1$d қосылған көз</item>
+        <item quantity="other">%1$d қосылған көз</item>
+    </plurals>
+    <plurals name="home_updates_new_chapters">
+        <item quantity="one">%1$d жаңа тарау</item>
+        <item quantity="other">%1$d жаңа тарау</item>
+    </plurals>
+    <plurals name="old_chapters_in_total">
+        <item quantity="one">Барлығы %1$d ескі тарау</item>
+        <item quantity="other">Барлығы %1$d ескі тарау</item>
+    </plurals>
+    <plurals name="tracker_failed_in_a_row">
+        <item quantity="one">Қатарынан %1$d рет сәтсіз аяқталды</item>
+        <item quantity="other">Қатарынан %1$d рет сәтсіз аяқталды</item>
+    </plurals>
+    <plurals name="tracker_failing_titles_summary">
+        <item quantity="one">%1$d атау қатарынан %2$d немесе одан көп тексеруден өтпеді</item>
+        <item quantity="other">%1$d атау қатарынан %2$d немесе одан көп тексеруден өтпеді</item>
+    </plurals>
+    <plurals name="external_import_result_duplicates">
+        <item quantity="one">Осы импортпен %1$d ықтимал дубликат тобы келді.</item>
+        <item quantity="other">Осы импортпен %1$d ықтимал дубликат тобы келді.</item>
+    </plurals>
+    <plurals name="favourites_folder_works">
+        <item quantity="one">%1$d туынды</item>
+        <item quantity="other">%1$d туынды</item>
+    </plurals>
+    <plurals name="search_failure_count">
+        <item quantity="one">%d қате</item>
+        <item quantity="other">%d қате</item>
+    </plurals>
+    <plurals name="search_result_count">
+        <item quantity="one">%d нәтиже</item>
+        <item quantity="other">%d нәтиже</item>
+    </plurals>
+    <plurals name="search_result_count_so_far">
+        <item quantity="one">Әзірге %d нәтиже</item>
+        <item quantity="other">Әзірге %d нәтиже</item>
+    </plurals>
+    <plurals name="search_retrying_sources">
+        <item quantity="one">%d көз қайталануда…</item>
+        <item quantity="other">%d көз қайталануда…</item>
+    </plurals>
+    <plurals name="search_source_progress">
+        <item quantity="one">%1$d/%2$d көз</item>
+        <item quantity="other">%1$d/%2$d көз</item>
+    </plurals>
+    <plurals name="search_sources_searched">
+        <item quantity="one">%d көз ізделді</item>
+        <item quantity="other">%d көз ізделді</item>
+    </plurals>
+</resources>

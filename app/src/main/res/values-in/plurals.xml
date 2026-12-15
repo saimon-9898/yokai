@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+        <plurals name="items">
+        <item quantity="one">%1$d item</item>
+        <item quantity="other">%1$d item</item>
+    </plurals>
+        <plurals name="new_chapters">
+        <item quantity="one">%1$d bab baru</item>
+        <item quantity="other">%1$d Sub-bab Baru</item>
+    </plurals>
+        <plurals name="chapters">
+        <item quantity="one">%1$d bab</item>
+        <item quantity="other">%1$d bab</item>
+    </plurals>
+        <plurals name="minutes_ago">
+        <item quantity="one">%1$d menit lalu</item>
+        <item quantity="other">%1$d menit yang lalu</item>
+    </plurals>
+        <plurals name="hours_ago">
+        <item quantity="one">%1$d jam lalu</item>
+        <item quantity="other">%1$d jam yang lalu</item>
+    </plurals>
+        <plurals name="days_ago">
+        <item quantity="one">%1$d hari lalu</item>
+        <item quantity="other">%1$d hari yang lalu</item>
+    </plurals>
+        <plurals name="months_ago">
+        <item quantity="one">%1$d bulan lalu</item>
+        <item quantity="other">%1$d bulan yang lalu</item>
+    </plurals>
+        <plurals name="hours">
+        <item quantity="one">%1$d jam</item>
+        <item quantity="other">%1$d jam</item>
+    </plurals>
+        <plurals name="minutes">
+        <item quantity="one">%1$d menit</item>
+        <item quantity="other">%1$d menit</item>
+    </plurals>
+    <plurals name="feed_timeline_updates">
+        <item quantity="one">%1$d pembaruan</item>
+        <item quantity="other">%1$d pembaruan</item>
+    </plurals>
+    <plurals name="history_grouped_sources">
+        <item quantity="one">%1$d sumber</item>
+        <item quantity="other">%1$d sumber</item>
+    </plurals>
+    <plurals name="home_enabled_sources">
+        <item quantity="one">%1$d sumber diaktifkan</item>
+        <item quantity="other">%1$d sumber diaktifkan</item>
+    </plurals>
+    <plurals name="home_updates_new_chapters">
+        <item quantity="one">%1$d bab baru</item>
+        <item quantity="other">%1$d bab baru</item>
+    </plurals>
+    <plurals name="old_chapters_in_total">
+        <item quantity="one">%1$d bab lama total</item>
+        <item quantity="other">%1$d bab lama total</item>
+    </plurals>
+    <plurals name="tracker_failed_in_a_row">
+        <item quantity="one">Gagal %1$d kali berturut-turut</item>
+        <item quantity="other">Gagal %1$d kali berturut-turut</item>
+    </plurals>
+    <plurals name="tracker_failing_titles_summary">
+        <item quantity="one">%1$d judul gagal %2$d pemeriksaan atau lebih berturut-turut</item>
+        <item quantity="other">%1$d judul gagal %2$d pemeriksaan atau lebih berturut-turut</item>
+    </plurals>
+    <plurals name="external_import_result_duplicates">
+        <item quantity="one">Impor ini membawa %1$d kemungkinan grup duplikat.</item>
+        <item quantity="other">Impor ini membawa %1$d kemungkinan grup duplikat.</item>
+    </plurals>
+    <plurals name="favourites_folder_works">
+        <item quantity="one">%1$d karya</item>
+        <item quantity="other">%1$d karya</item>
+    </plurals>
+    <plurals name="search_failure_count">
+        <item quantity="one">%d gagal</item>
+        <item quantity="other">%d gagal</item>
+    </plurals>
+    <plurals name="search_result_count">
+        <item quantity="one">%d hasil</item>
+        <item quantity="other">%d hasil</item>
+    </plurals>
+    <plurals name="search_result_count_so_far">
+        <item quantity="one">Sejauh ini %d hasil</item>
+        <item quantity="other">Sejauh ini %d hasil</item>
+    </plurals>
+    <plurals name="search_retrying_sources">
+        <item quantity="one">Mencoba ulang %d sumber…</item>
+        <item quantity="other">Mencoba ulang %d sumber…</item>
+    </plurals>
+    <plurals name="search_source_progress">
+        <item quantity="one">%1$d/%2$d sumber</item>
+        <item quantity="other">%1$d/%2$d sumber</item>
+    </plurals>
+    <plurals name="search_sources_searched">
+        <item quantity="one">%d sumber dicari</item>
+        <item quantity="other">%d sumber dicari</item>
+    </plurals>
+    <plurals name="explore_sources_show_more">
+        <item quantity="other">Tampilkan %d sumber lainnya</item>
+    </plurals>
+</resources>

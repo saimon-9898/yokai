@@ -1,0 +1,216 @@
+package org.skepsun.kototoro.details.ui.pager.bookmarks.compose
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.annotation.StringRes
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
+import org.skepsun.kototoro.R
+import org.skepsun.kototoro.bookmarks.domain.Bookmark
+import org.skepsun.kototoro.core.ui.progress.CircularProgressIndicator
+import org.skepsun.kototoro.details.ui.compose.state.DetailsPaneState
+import org.skepsun.kototoro.details.ui.compose.state.rememberDetailsPaneNestedScrollConnection
+import org.skepsun.kototoro.core.ui.adaptive.tvFocusable
+import org.skepsun.kototoro.bookmarks.ui.compose.BookmarkCard
+import org.skepsun.kototoro.core.ui.compose.keepAboveWindowBottom
+import org.skepsun.kototoro.core.ui.compose.SelectionActionBar
+import org.skepsun.kototoro.core.ui.compose.SelectionBarIconButton
+import org.skepsun.kototoro.core.ui.compose.performSelectionHapticFeedback
+import org.skepsun.kototoro.list.ui.model.EmptyState
+import org.skepsun.kototoro.list.ui.model.ListHeader
+import org.skepsun.kototoro.list.ui.model.ListModel
+import org.skepsun.kototoro.list.ui.model.LoadingState
+
+@Composable
+fun BookmarksScreen(
+    items: List<org.skepsun.kototoro.list.ui.model.ListModel>,
+    gridMinSize: Dp,
+    selectedItemIds: Set<Long>,
+    detailsPaneState: DetailsPaneState? = null,
+    onItemClick: (Bookmark) -> Unit,
+    onItemLongClick: (Bookmark) -> Unit,
+    onSelectionActionClick: (Int) -> Unit,
+    onClearSelection: () -> Unit,
+) {
+    val hapticFeedback = LocalHapticFeedback.current
+
+    val gridState = rememberLazyGridState()
+    val paneNestedScrollConnection = rememberDetailsPaneNestedScrollConnection(
+        state = detailsPaneState,
+        canChildScrollBackward = { gridState.canScrollBackward },
+    )
+    val paneNestedScrollModifier = remember(paneNestedScrollConnection) {
+        if (paneNestedScrollConnection != null) {
+            Modifier.nestedScroll(paneNestedScrollConnection)
+        } else {
+            Modifier
+        }
+    }
+    Box(modifier = Modifier.fillMaxSize()) {
+        when (val displayState = remember(items) { bookmarksDisplayState(items) }) {
+            // Anchored to the top: this pane is often much taller than the visible part of its sheet,
+            // so a centred message ends up below the screen.
+            BookmarksDisplayState.Loading -> CircularProgressIndicator(
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = 48.dp),
+            )
+            is BookmarksDisplayState.Empty -> BookmarksEmptyState(
+                state = displayState,
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = 48.dp),
+            )
+            BookmarksDisplayState.Content -> {
+            LazyVerticalGrid(
+                state = gridState,
+                columns = GridCells.Adaptive(minSize = gridMinSize),
+                contentPadding = PaddingValues(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(paneNestedScrollModifier),
+            ) {
+                items.forEach { item ->
+                    when (item) {
+                        is ListHeader -> {
+                            item(
+                                key = "header_${item.hashCode()}",
+                                span = { GridItemSpan(maxLineSpan) },
+                            ) {
+                                val context = LocalContext.current
+                                Text(
+                                    text = item.getText(context)?.toString().orEmpty(),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                )
+                            }
+                        }
+                        is Bookmark -> {
+                            item(key = item.pageId) {
+                                BookmarkCard(
+                                    bookmark = item,
+                                    isSelected = selectedItemIds.contains(item.pageId),
+                                    onClick = {
+                                        if (selectedItemIds.isNotEmpty()) {
+                                            hapticFeedback.performSelectionHapticFeedback()
+                                        }
+                                        onItemClick(item)
+                                    },
+                                    onLongClick = { onItemLongClick(item) },
+                                )
+                            }
+                        }
+                        else -> {}
+                    }
+                }
+            }
+            }
+        }
+
+        androidx.compose.animation.AnimatedVisibility(
+            visible = selectedItemIds.isNotEmpty(),
+            enter = androidx.compose.animation.slideInVertically { it } + androidx.compose.animation.fadeIn(),
+            exit = androidx.compose.animation.slideOutVertically { it } + androidx.compose.animation.fadeOut(),
+            modifier = Modifier.align(Alignment.BottomCenter).keepAboveWindowBottom().padding(bottom = 16.dp),
+        ) {
+            SelectionActionBar(
+                selectedCount = selectedItemIds.size,
+                onClearSelection = onClearSelection,
+                modifier = Modifier.padding(16.dp).windowInsetsPadding(WindowInsets.safeDrawing),
+            ) {
+                SelectionBarIconButton(onClick = { onSelectionActionClick(R.id.action_delete) }) {
+                    Icon(
+                        imageVector = Icons.Filled.Delete,
+                        contentDescription = stringResource(R.string.delete),
+                    )
+                }
+            }
+        }
+    }
+}
+
+internal sealed interface BookmarksDisplayState {
+    data object Loading : BookmarksDisplayState
+    data class Empty(@StringRes val textPrimary: Int, @StringRes val textSecondary: Int) : BookmarksDisplayState
+    data object Content : BookmarksDisplayState
+}
+
+/**
+ * The view model emits a single [LoadingState] or [EmptyState] instead of an empty list, and the
+ * grid renders neither, so "no bookmarks" used to show as a blank page.
+ */
+internal fun bookmarksDisplayState(items: List<ListModel>): BookmarksDisplayState {
+    if (items.any { it is Bookmark }) return BookmarksDisplayState.Content
+    if (items.any { it is LoadingState }) return BookmarksDisplayState.Loading
+    val empty = items.firstNotNullOfOrNull { it as? EmptyState }
+    return BookmarksDisplayState.Empty(
+        textPrimary = empty?.textPrimary?.takeIf { it != 0 } ?: R.string.no_bookmarks_yet,
+        textSecondary = empty?.textSecondary?.takeIf { it != 0 } ?: R.string.no_bookmarks_summary,
+    )
+}
+
+@Composable
+private fun BookmarksEmptyState(state: BookmarksDisplayState.Empty, modifier: Modifier = Modifier) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = modifier.padding(horizontal = 32.dp),
+    ) {
+        Icon(
+            painter = painterResource(R.drawable.ic_bookmark),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+            modifier = Modifier.size(40.dp),
+        )
+        Text(
+            text = stringResource(state.textPrimary),
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.Center,
+        )
+        Text(
+            text = stringResource(state.textSecondary),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+    }
+}

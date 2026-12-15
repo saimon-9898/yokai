@@ -1,0 +1,454 @@
+package org.skepsun.kototoro.ios
+
+import io.ktor.client.HttpClient
+import io.ktor.client.plugins.ResponseException
+import io.ktor.client.plugins.HttpRequestTimeoutException
+import androidx.room.immediateTransaction
+import androidx.room.useWriterConnection
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.Json
+import org.skepsun.kototoro.core.library.CatalogueFavourite
+import org.skepsun.kototoro.core.library.FavouritePersonalLibrary
+import org.skepsun.kototoro.core.library.PersonalFavouriteMatch
+import org.skepsun.kototoro.core.library.PersonalLibraryEntry
+import org.skepsun.kototoro.core.library.SourceTracking
+import org.skepsun.kototoro.core.library.TrackerTitleKind
+import org.skepsun.kototoro.core.library.requireTrackingCatalogIdentity
+import org.skepsun.kototoro.scrobbling.common.data.ScrobblingEntity
+import org.skepsun.kototoro.tracking.discovery.*
+import org.skepsun.kototoro.tracking.domain.TitleKeys
+import org.skepsun.kototoro.tracking.domain.TrackingChapter
+import platform.Foundation.NSString
+import platform.Foundation.create
+import platform.Foundation.precomposedStringWithCompatibilityMapping
+import org.skepsun.kototoro.tracking.domain.resolveAbsoluteChapterNumber
+
+class IosTrackingAccount internal constructor(
+    val service: Int,
+    val username: String,
+    val userId: String,
+    val avatarUrl: String? = null,
+) {
+    /** False on TMDB: its account keeps only a watchlist and ratings. */
+    val supportsProgress: Boolean
+        get() = PublicTrackingSite.entries.firstOrNull { it.id == service }?.supportsProgress == true
+}
+
+class IosTrackingProgress internal constructor(internal val value: TrackingEntry, val exists: Boolean) {
+    val status: String get() = value.status
+    val progress: Int get() = value.progress
+    val score: Float get() = value.score
+    val note: String get() = value.note
+}
+
+/** A tracker the work is bound to with a connected account: somewhere the details page's one rating can go. */
+class IosTrackingRatingTarget internal constructor(val service: Int, val title: String, val score: Float)
+
+class IosTrackingCollectionItem internal constructor(value: TrackingCollectionItem) {
+    val item = IosTrackingItem(value.item)
+    val progress = value.entry.progress
+    val status = value.entry.status
+    val score = value.entry.score
+}
+
+class IosPersonalFavouritePreview internal constructor(
+    val service: Int,
+    internal val accountId: String,
+    internal val candidates: List<PersonalFavouriteMatch>,
+) {
+    val matches = candidates.map { IosFavouriteMatch(it.candidate, it.viaSiteLink) }
+}
+
+/** Swift persists only session JSON in Keychain; passwords and authorization codes are never retained. */
+class IosTrackingAccounts internal constructor(private val library: IosLibrary, client: HttpClient) {
+    private val api = TrackingAccountApi(client, trackingClients)
+    private val sessions = mutableMapOf<Int, TrackingSession>()
+    private val mutex = Mutex()
+
+    @Throws(Exception::class)
+    suspend fun restore(serialized: String) = mutex.withLock {
+        val session = Json.decodeFromString<TrackingSession>(serialized)
+        require(supportsAccount(session.service) && session.accessToken.isNotBlank()
+            && session.userId.toLongOrNull()?.let { it > 0 } == true)
+        sessions[session.service] = session
+    }
+
+    @Throws(Exception::class)
+    suspend fun serialized(service: Int): String? = mutex.withLock {
+        if (!supportsAccount(service)) return@withLock null
+        sessions[service]?.let { Json.encodeToString(it) }
+    }
+
+    @Throws(Exception::class)
+    suspend fun accounts(): List<IosTrackingAccount> = mutex.withLock {
+        sessions.values.map { IosTrackingAccount(it.service, it.username, it.userId, it.avatarUrl) }
+    }
+
+    /**
+     * Sessions saved before avatars were stored, or whose first lookup failed, never show one. Reads each such
+     * profile once and returns the services whose session changed so the caller can persist them.
+     */
+    @Throws(Exception::class)
+    suspend fun backfillProfiles(): List<Int> {
+        val missing = mutex.withLock { sessions.values.filter { it.avatarUrl.isNullOrBlank() } }
+        val updated = mutableListOf<Int>()
+        for (stale in missing) {
+            val fresh = try {
+                api.profile(stale)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                continue
+            }
+            if (fresh.avatarUrl.isNullOrBlank()) continue
+            mutex.withLock {
+                // Skip when the account was replaced or refreshed while the lookup ran.
+                if (sessions[stale.service]?.accessToken == stale.accessToken) {
+                    sessions[stale.service] = fresh
+                    updated += stale.service
+                }
+            }
+        }
+        return updated
+    }
+
+    /** Suspends: TMDB fetches a request token before its sign-in page exists. Its redirect returns `request_token`. */
+    @Throws(Exception::class)
+    suspend fun authorizationUrl(service: Int, state: String, verifier: String): String {
+        requireAccountSupport(service)
+        return friendly { api.authorizationUrl(service, state, verifier) }
+    }
+
+    @Throws(Exception::class)
+    suspend fun authorize(service: Int, code: String, verifier: String) = mutex.withLock {
+        requireAccountSupport(service)
+        sessions[service] = friendly { api.authorize(service, code, verifier) }
+    }
+
+    @Throws(Exception::class)
+    suspend fun login(service: Int, username: String, password: String) = mutex.withLock {
+        requireAccountSupport(service)
+        sessions[service] = friendly { api.login(service, username, password) }
+    }
+
+    @Throws(Exception::class)
+    suspend fun connectToken(service: Int, token: String) = mutex.withLock {
+        requireAccountSupport(service)
+        sessions[service] = friendly { api.connectToken(service, token) }
+    }
+
+    @Throws(Exception::class)
+    suspend fun disconnect(service: Int) = mutex.withLock { sessions.remove(service); Unit }
+
+    @Throws(Exception::class)
+    suspend fun progress(content: IosSourceContent, item: IosTrackingItem): IosTrackingProgress {
+        if (!supportsAccount(item.service)) return IosTrackingProgress(TrackingEntry(item.value.remoteId), false)
+        return authenticated(item.service) { session ->
+            val entry = api.entry(session, item.value.remoteId, accountKind(content.mediaKind, item.remoteType))
+            IosTrackingProgress(entry ?: TrackingEntry(item.value.remoteId), entry != null)
+        }
+    }
+
+    @Throws(Exception::class)
+    suspend fun collection(service: Int, mediaKind: String, status: String, page: Int): List<IosTrackingCollectionItem> {
+        if (!supportsAccount(service)) return emptyList()
+        return authenticated(service) { api.collection(it, mediaKind, status, page).map(::IosTrackingCollectionItem) }
+    }
+
+    /**
+     * Reuse the authenticated collection reader, not [link]: the latter can create remote entries.
+     * Lists stay in memory for this preview and never replace the existing local library.
+     */
+    @OptIn(kotlinx.cinterop.BetaInteropApi::class)
+    @Throws(Exception::class)
+    suspend fun previewPersonalFavourites(service: Int, contents: List<IosSourceContent>): IosPersonalFavouritePreview {
+        requireAccountSupport(service)
+        val provider = PublicTrackingSite.entries.first { it.id == service }
+        val works = contents.filter { provider.supports(it.mediaKind) }.map {
+            val work = it.value
+            CatalogueFavourite(work.id, work.source.name, work.url, work.title, work.altTitles, it.mediaKind)
+        }
+        return withTimeoutOrNull(90_000) {
+            authenticated(service) { session ->
+                val kinds = buildList {
+                    if (works.any { it.kind != "VIDEO" }) add("MANGA")
+                    if (works.any { it.kind == "VIDEO" }) {
+                        if (provider != PublicTrackingSite.TMDB) add("VIDEO")
+                        if (provider in listOf(PublicTrackingSite.SIMKL, PublicTrackingSite.TMDB)) {
+                            add("VIDEO_TV")
+                            add("VIDEO_MOVIE")
+                        }
+                    }
+                }
+                val statuses = when (provider) {
+                    PublicTrackingSite.TMDB -> listOf("PLANNED", "COMPLETED")
+                    else -> listOf("PLANNED", "READING", "COMPLETED", "ON_HOLD", "DROPPED") +
+                        if (provider in listOf(PublicTrackingSite.SHIKIMORI, PublicTrackingSite.ANILIST)) listOf("RE_READING") else emptyList()
+                }
+                val rows = LinkedHashMap<Pair<String, Long>, PersonalLibraryEntry>()
+                var requests = 0
+                for (kind in kinds) for (status in statuses) {
+                    var page = 1
+                    var previous = emptyList<Long>()
+                    while (true) {
+                        check(++requests <= 120) { localized("作品库太大，暂时无法完成匹配。") }
+                        val slice = api.collection(session, kind, status, page++)
+                        if (slice.isEmpty()) break
+                        val ids = slice.map { it.item.remoteId }
+                        check(ids != previous) { localized("网站返回了重复的作品库页面，请重试。") }
+                        previous = ids
+                        slice.forEach { (item, entry) ->
+                            val video = kind.startsWith("VIDEO")
+                            val type = when (provider) {
+                                PublicTrackingSite.SIMKL -> item.remoteType?.takeIf { it in listOf("anime", "tv", "movies") } ?: "anime"
+                                PublicTrackingSite.TMDB -> if (kind == "VIDEO_TV") "tv" else "movie"
+                                else -> if (video) "anime" else "manga"
+                            }
+                            if (item.remoteId <= 0 || item.title.isBlank()) return@forEach
+                            val row = ScrobblingEntity(
+                                service, entry.entryId.toInt(), 0L, item.remoteId,
+                                entry.remoteStatus ?: api.wireStatus(service, entry.status, kind),
+                                entry.progress, entry.note, entry.score / 10f,
+                                type, item.title, item.coverUrl, item.url,
+                            )
+                            val key = type to item.remoteId
+                            val existing = rows[key]
+                            if (existing == null) {
+                                rows[key] = PersonalLibraryEntry(item.toEntity(), row,
+                                    if (video) TrackerTitleKind.WATCH else TrackerTitleKind.READ)
+                            } else if (provider == PublicTrackingSite.TMDB && row.rating > existing.accountRow.rating) {
+                                rows[key] = existing.copy(accountRow = existing.accountRow.copy(rating = row.rating))
+                            }
+                        }
+                    }
+                }
+                val matches = FavouritePersonalLibrary(library.database).preview(service, works, rows.values.toList()) {
+                    TitleKeys.normalize(NSString.create(string = it).precomposedStringWithCompatibilityMapping)
+                }
+                IosPersonalFavouritePreview(service, session.userId, matches)
+            }
+        } ?: error(localized("读取作品库超时，请重试。"))
+    }
+
+    @Throws(Exception::class)
+    suspend fun applyPersonalFavouriteLinks(preview: IosPersonalFavouritePreview, keys: List<String>): Int =
+        mutex.withLock {
+            check(sessions[preview.service]?.userId == preview.accountId) {
+                localized("账号已变更，请重新读取作品库。")
+            }
+            val selected = keys.toSet()
+            FavouritePersonalLibrary(library.database).apply(preview.candidates.filter {
+                it.candidate.key in selected
+            })
+        }
+
+    /** Whether [recommendations] can serve this site and media kind; it still needs a connected account. */
+    fun supportsRecommendations(service: Int, mediaKind: String): Boolean =
+        supportsAccount(service) && api.supportsPersonalizedRecommendations(service, mediaKind)
+
+    /** Recommendations from the connected account's own list (AniList, MyAnimeList, TMDB). */
+    @Throws(Exception::class)
+    suspend fun recommendations(service: Int, mediaKind: String, page: Int): IosTrackingPage {
+        require(supportsRecommendations(service, mediaKind)) { localized("此网站暂不支持账号推荐") }
+        return authenticated(service) { IosTrackingPage(api.personalizedRecommendations(it, mediaKind, page)) }
+    }
+
+    @Throws(Exception::class)
+    suspend fun isTracked(content: IosSourceContent, item: IosTrackingItem): Boolean {
+        if (!supportsAccount(item.service)) return false
+        return library.database.getScrobblingDao().findByLocalManga(item.service, content.value.id)?.targetId == item.value.remoteId
+    }
+
+    @Throws(Exception::class)
+    suspend fun stopTracking(content: IosSourceContent, service: Int) {
+        if (!supportsAccount(service)) return
+        library.database.getScrobblingDao().deleteByLocalManga(service, content.value.id)
+    }
+
+    /** Explicit user action: preserve the source and independently enable account tracking. */
+    @Throws(Exception::class)
+    suspend fun update(content: IosSourceContent, item: IosTrackingItem, status: String, progress: Int,
+        score: Float, note: String): IosTrackingProgress {
+        requireAccountSupport(item.service)
+        return authenticated(item.service) { session ->
+            require(item.mediaKind == content.mediaKind) { localized("作品类型不匹配") }
+            requireTrackingCatalogIdentity(library.database.getTrackingSiteDao().findItem(item.service, item.value.remoteId),
+                item.value.toEntity())
+            val kind = accountKind(content.mediaKind, item.remoteType)
+            val old = api.entry(session, item.value.remoteId, kind)
+            if (item.service == 7 && kind != "VIDEO_MOVIE") require(progress >= (old?.progress ?: 0)) { localized("SIMKL 当前只支持增加已看集数") }
+            val updated = api.update(session, kind,
+                (old ?: TrackingEntry(item.value.remoteId)).copy(status = status, progress = progress, score = score, note = note), old != null)
+            library.saveDetails(content)
+            SourceTracking(library.database).bind(content.value, item.value.toEntity(), useMetadata = false)
+            save(content, item.service, updated)
+            IosTrackingProgress(updated, true)
+        }
+    }
+
+    /**
+     * One-step binding: when the account is connected, attach its list entry to this work so reading syncs from
+     * now on. An existing entry keeps its status, score and progress; a missing one is created as planned (or
+     * reading when the work has local progress). Returns false, changing nothing, without a connected account.
+     */
+    @Throws(Exception::class)
+    suspend fun link(content: IosSourceContent, item: IosTrackingItem): Boolean {
+        if (!supportsAccount(item.service)) return false
+        if (mutex.withLock { sessions[item.service] } == null) return false
+        authenticated(item.service) { session ->
+            require(item.mediaKind == content.mediaKind) { localized("作品类型不匹配") }
+            val kind = accountKind(content.mediaKind, item.remoteType)
+            val entry = api.entry(session, item.value.remoteId, kind) ?: run {
+                val local = if (kind == "VIDEO_MOVIE" || !supportsProgress(item.service)) 0 else localProgress(content)
+                api.update(session, kind, TrackingEntry(item.value.remoteId)
+                    .copy(status = if (local > 0) "READING" else "PLANNED", progress = local), false)
+            }
+            save(content, item.service, entry)
+        }
+        return true
+    }
+
+    /** The trackers this work is bound to on an account the reader has connected, with the score last saved (0–10). */
+    @Throws(Exception::class)
+    suspend fun ratingTargets(content: IosSourceContent): List<IosTrackingRatingTarget> {
+        val services = mutex.withLock { sessions.keys.sorted() }
+        return services.mapNotNull { service ->
+            library.database.getScrobblingDao().findByLocalManga(service, content.value.id)?.let { stored ->
+                IosTrackingRatingTarget(service, trackingSiteTitle(service), stored.rating * 10f)
+            }
+        }
+    }
+
+    /** Sets only the score (0–10, 0 clears it) on the bound entry; its status, progress and note stay as they are. */
+    @Throws(Exception::class)
+    suspend fun rate(content: IosSourceContent, service: Int, score: Float): Boolean {
+        if (!supportsAccount(service)) return false
+        return authenticated(service) { session ->
+            val stored = library.database.getScrobblingDao().findByLocalManga(service, content.value.id)
+                ?: return@authenticated false
+            val kind = accountKind(content.mediaKind, stored.mediaType)
+            val remote = api.entry(session, stored.targetId, kind) ?: return@authenticated false
+            val updated = api.update(session, kind, remote.copy(score = score.coerceIn(0f, 10f)), true)
+            save(content, service, updated)
+            true
+        }
+    }
+
+    /** Read from the same stored chapter identity as the reader; never infer progress from a title string. */
+    @Throws(Exception::class)
+    suspend fun localProgress(content: IosSourceContent): Int {
+        val history = library.records.progress(content.value.id) ?: return 0
+        val chapters = content.value.chapters.orEmpty().map { TrackingChapter(it.id, it.number, it.branch, it.title, it.url) }
+        val chapter = chapters.firstOrNull { it.id == history.chapterId } ?: return 0
+        return resolveAbsoluteChapterNumber(chapters, chapter)
+    }
+
+    /** Called after reading only for sites explicitly opted into automatic progress updates. */
+    @Throws(Exception::class)
+    suspend fun syncProgress(content: IosSourceContent, service: Int): Boolean {
+        if (!supportsProgress(service)) return false
+        return authenticated(service) { session ->
+            val local = localProgress(content)
+            if (local <= 0) return@authenticated false
+            val stored = library.database.getScrobblingDao().findByLocalManga(service, content.value.id) ?: return@authenticated false
+            val kind = accountKind(content.mediaKind, stored.mediaType)
+            val target = if (kind == "VIDEO_MOVIE") 1 else local
+            if (target <= stored.chapter) return@authenticated false
+            val remote = api.entry(session, stored.targetId, kind) ?: return@authenticated false
+            if (target <= remote.progress) return@authenticated false
+            // Progress-only writes preserve the remote status, score and notes.
+            val updated = api.advance(session, kind, remote, target)
+            save(content, service, updated)
+            true
+        }
+    }
+
+    fun supportsCommunityPosting(service: Int): Boolean = api.supportsCommunityPosting(service)
+
+    @Throws(Exception::class)
+    suspend fun postCommunityComment(
+        service: Int,
+        mediaKind: String,
+        remoteId: Long?,
+        text: String,
+        score: Float? = null,
+    ): Boolean = authenticated(service) { session ->
+        api.postCommunityComment(session, mediaKind, remoteId, text, score)
+        true
+    }
+
+    @Throws(Exception::class)
+    suspend fun replyToCommunityThread(
+        service: Int,
+        targetId: String,
+        isForumThread: Boolean,
+        text: String,
+    ): Boolean = authenticated(service) { session ->
+        api.replyToCommunityThread(session, targetId, isForumThread, text)
+        true
+    }
+
+    private fun supportsAccount(service: Int): Boolean =
+        PublicTrackingSite.entries.firstOrNull { it.id == service }?.supportsAccount == true
+
+    private fun supportsProgress(service: Int): Boolean =
+        PublicTrackingSite.entries.firstOrNull { it.id == service }?.supportsProgress == true
+
+    private fun requireAccountSupport(service: Int) {
+        require(supportsAccount(service)) { localized("此网站暂不支持账号登录") }
+    }
+
+    private suspend fun save(content: IosSourceContent, service: Int, entry: TrackingEntry) {
+        val item = SourceTracking(library.database).bindings(content.value.id)
+            .firstOrNull { it.service == service && it.remoteId == entry.remoteId }
+        val entity = ScrobblingEntity(service, entry.entryId.toInt(), content.value.id,
+            entry.remoteId, api.wireStatus(service, entry.status, content.mediaKind), entry.progress, entry.note, entry.score / 10f,
+            if (service == 7) when { item?.siteUrl?.contains("/movies/") == true -> "movies"
+                item?.siteUrl?.contains("/tv/") == true -> "tv"; else -> "anime" }
+            // Android's TMDB media type; odd ids are shows.
+            else if (service == 9) if (entry.remoteId and 1L == 1L) "tv" else "movie"
+            else if (content.mediaKind == "VIDEO") "anime" else "manga", item?.title, item?.coverUrl, item?.siteUrl)
+        library.database.useWriterConnection { connection -> connection.immediateTransaction {
+            library.database.getScrobblingDao().deleteByLocalManga(service, content.value.id)
+            library.database.getScrobblingDao().upsert(entity)
+        } }
+    }
+
+    private fun accountKind(kind: String, remoteType: String?): String = when (remoteType) {
+        "tv" -> "VIDEO_TV"; "movies", "movie" -> "VIDEO_MOVIE"; else -> kind
+    }
+
+    private suspend fun <T> authenticated(service: Int, action: suspend (TrackingSession) -> T): T = friendly { mutex.withLock {
+        val session = sessions[service] ?: error(localized("请先连接 %@ 账号", trackingSiteTitle(service)))
+        try {
+            action(session)
+        } catch (error: ResponseException) {
+            if (error.response.status.value != 401) throw error
+            if (session.refreshToken == null) throw IllegalStateException(localized("授权已过期，请重新连接账号"), error)
+            val refreshed = api.refresh(session)
+            sessions[service] = refreshed
+            action(refreshed)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        }
+    } }
+
+    private suspend fun <T> friendly(action: suspend () -> T): T = try {
+        action()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: HttpRequestTimeoutException) {
+        throw IllegalStateException(localized("连接超时，请检查网络后重试"), error)
+    } catch (error: ResponseException) {
+        val status = error.response.status.value
+        throw IllegalStateException(when (status) {
+            400, 422 -> localized("网站未接受当前信息，请检查账号或追踪内容后重试")
+            401, 403 -> localized("授权无效或已过期，请重新连接账号")
+            429 -> localized("请求过于频繁，请稍后重试")
+            else -> localized("网站暂时无法响应（HTTP %@），请稍后重试", status)
+        }, error)
+    }
+}

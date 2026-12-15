@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<data-extraction-rules>
+	<cloud-backup disableIfNoEncryptionCapabilities="false">
+		<include
+			domain="sharedpref"
+			path="." />
+		<exclude
+			domain="sharedpref"
+			path="_local_index.xml" />
+		<!-- Sealed by a Keystore key that never leaves this device; useless elsewhere (community plan §2). -->
+		<exclude
+			domain="sharedpref"
+			path="community_identity.xml" />
+		<!-- Timing is only useful next to the original local video history. -->
+		<exclude
+			domain="sharedpref"
+			path="video_episode_timing.xml" />
+		<exclude domain="database" />
+		<exclude domain="device_database" />
+		<exclude domain="external" />
+	</cloud-backup>
+	<device-transfer>
+		<include
+			domain="sharedpref"
+			path="." />
+		<exclude
+			domain="sharedpref"
+			path="_local_index.xml" />
+		<!-- Sealed by a Keystore key that never leaves this device; useless elsewhere (community plan §2). -->
+		<exclude
+			domain="sharedpref"
+			path="community_identity.xml" />
+		<!-- Timing is only useful next to the original local video history. -->
+		<exclude
+			domain="sharedpref"
+			path="video_episode_timing.xml" />
+		<exclude domain="database" />
+		<exclude domain="device_database" />
+	</device-transfer>
+</data-extraction-rules>

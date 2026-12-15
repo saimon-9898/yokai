@@ -1,0 +1,120 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="items">
+        <item quantity="one">%1$d elemento</item>
+        <item quantity="many">%1$d elementos</item>
+        <item quantity="other">%1$d elementos</item>
+    </plurals>
+    <plurals name="new_chapters">
+        <item quantity="one">%1$d nuevo capítulo</item>
+        <item quantity="many">%1$d nuevos capítulos</item>
+        <item quantity="other">%1$d nuevos capítulos</item>
+    </plurals>
+    <plurals name="chapters">
+        <item quantity="one">%1$d capítulo</item>
+        <item quantity="many">%1$d capítulos</item>
+        <item quantity="other">%1$d capítulos</item>
+    </plurals>
+    <plurals name="minutes_ago">
+        <item quantity="one">hace %1$d minuto</item>
+        <item quantity="many">hace %1$d minutos</item>
+        <item quantity="other">hace %1$d minutos</item>
+    </plurals>
+    <plurals name="hours_ago">
+        <item quantity="one">hace %1$d hora</item>
+        <item quantity="many">hace %1$d horas</item>
+        <item quantity="other">hace %1$d horas</item>
+    </plurals>
+    <plurals name="days_ago">
+        <item quantity="one">hace %1$d día</item>
+        <item quantity="many">hace %1$d días</item>
+        <item quantity="other">hace %1$d días</item>
+    </plurals>
+    <plurals name="months_ago">
+        <item quantity="one">Hace %1$d mes</item>
+        <item quantity="many">Hace %1$d meses</item>
+        <item quantity="other">Hace %1$d meses</item>
+    </plurals>
+    <plurals name="hours">
+        <item quantity="one">%1$d hora</item>
+        <item quantity="many">%1$d horas</item>
+        <item quantity="other">%1$d horas</item>
+    </plurals>
+    <plurals name="minutes">
+        <item quantity="one">%1$d minuto</item>
+        <item quantity="many">%1$d minutos</item>
+        <item quantity="other">%1$d minutos</item>
+    </plurals>
+    <plurals name="feed_timeline_updates">
+        <item quantity="one">%1$d actualización</item>
+        <item quantity="other">%1$d actualizaciones</item>
+    </plurals>
+    <plurals name="history_grouped_sources">
+        <item quantity="one">%1$d fuente</item>
+        <item quantity="other">%1$d fuentes</item>
+    </plurals>
+    <plurals name="home_enabled_sources">
+        <item quantity="one">%1$d fuente activada</item>
+        <item quantity="other">%1$d fuentes activadas</item>
+    </plurals>
+    <plurals name="home_updates_new_chapters">
+        <item quantity="one">%1$d capítulo nuevo</item>
+        <item quantity="other">%1$d capítulos nuevos</item>
+    </plurals>
+    <plurals name="old_chapters_in_total">
+        <item quantity="one">%1$d capítulo antiguo en total</item>
+        <item quantity="other">%1$d capítulos antiguos en total</item>
+    </plurals>
+    <plurals name="tracker_failed_in_a_row">
+        <item quantity="one">Falló %1$d vez seguida</item>
+        <item quantity="other">Falló %1$d veces seguidas</item>
+    </plurals>
+    <plurals name="tracker_failing_titles_summary">
+        <item quantity="one">%1$d título falló %2$d comprobaciones seguidas o más</item>
+        <item quantity="other">%1$d títulos fallaron %2$d comprobaciones seguidas o más</item>
+    </plurals>
+    <plurals name="external_import_result_duplicates">
+        <item quantity="one">Esta importación trajo %1$d posible grupo duplicado.</item>
+        <item quantity="many">Esta importación trajo %1$d posibles grupos duplicados.</item>
+        <item quantity="other">Esta importación trajo %1$d posibles grupos duplicados.</item>
+    </plurals>
+    <plurals name="favourites_folder_works">
+        <item quantity="one">%1$d obra</item>
+        <item quantity="many">%1$d obras</item>
+        <item quantity="other">%1$d obras</item>
+    </plurals>
+    <plurals name="search_failure_count">
+        <item quantity="one">%d fallido</item>
+        <item quantity="many">%d fallidos</item>
+        <item quantity="other">%d fallidos</item>
+    </plurals>
+    <plurals name="search_result_count">
+        <item quantity="one">%d resultado</item>
+        <item quantity="many">%d resultados</item>
+        <item quantity="other">%d resultados</item>
+    </plurals>
+    <plurals name="search_result_count_so_far">
+        <item quantity="one">%d resultado hasta ahora</item>
+        <item quantity="many">%d resultados hasta ahora</item>
+        <item quantity="other">%d resultados hasta ahora</item>
+    </plurals>
+    <plurals name="search_retrying_sources">
+        <item quantity="one">Reintentando %d fuente…</item>
+        <item quantity="many">Reintentando %d fuentes…</item>
+        <item quantity="other">Reintentando %d fuentes…</item>
+    </plurals>
+    <plurals name="search_source_progress">
+        <item quantity="one">%1$d/%2$d fuente</item>
+        <item quantity="many">%1$d/%2$d fuentes</item>
+        <item quantity="other">%1$d/%2$d fuentes</item>
+    </plurals>
+    <plurals name="search_sources_searched">
+        <item quantity="one">%d fuente buscada</item>
+        <item quantity="many">%d fuentes buscadas</item>
+        <item quantity="other">%d fuentes buscadas</item>
+    </plurals>
+    <plurals name="explore_sources_show_more">
+        <item quantity="one">Mostrar %d fuente más</item>
+        <item quantity="other">Mostrar %d fuentes más</item>
+    </plurals>
+</resources>

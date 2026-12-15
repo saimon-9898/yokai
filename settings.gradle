@@ -1,0 +1,119 @@
+pluginManagement {
+	repositories {
+		google {
+			content {
+				includeGroupByRegex("com\\.android.*")
+				includeGroupByRegex("com\\.google.*")
+				includeGroupByRegex("androidx.*")
+			}
+		}
+		// Google's Maven Central mirror instead of repo.maven.apache.org, which answers CI runners with
+		// HTTP 429 often enough to fail plugin resolution. The plugin portal still proxies Central for
+		// anything the mirror has not synced yet.
+		maven { url = 'https://maven-central.storage-download.googleapis.com/maven2' }
+		gradlePluginPortal()
+		maven {
+			url = 'https://jitpack.io'
+			content {
+				includeGroupByRegex("com\\.github.*")
+			}
+		}
+	}
+}
+// Jobs that provide their own JDKs can skip resolving the toolchain resolver itself.
+buildscript {
+    if (!providers.environmentVariable('KOTOTORO_SKIP_FOOJAY').map { it == 'true' }.getOrElse(false)) {
+        repositories {
+            gradlePluginPortal()
+        }
+        dependencies {
+            classpath 'org.gradle.toolchains.foojay-resolver-convention:org.gradle.toolchains.foojay-resolver-convention.gradle.plugin:1.0.0'
+        }
+    }
+}
+if (!providers.environmentVariable('KOTOTORO_SKIP_FOOJAY').map { it == 'true' }.getOrElse(false)) {
+    apply plugin: 'org.gradle.toolchains.foojay-resolver-convention'
+}
+buildCache {
+    local {
+        directory = new File(rootDir, ".gradle/build-cache")
+    }
+}
+dependencyResolutionManagement {
+	repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+	repositories {
+		google()
+		maven { url = 'https://maven-central.storage-download.googleapis.com/maven2' }
+		mavenCentral()
+		maven {
+			url = 'https://jitpack.io'
+			content {
+				includeGroupByRegex("com\\.github\\..*")
+				excludeGroup("com.github.bytedance")
+			}
+		}
+		maven {
+			url = 'https://artifact.bytedance.com/repository/releases/'
+			content {
+				includeGroup("com.github.bytedance")
+			}
+		}
+	}
+}
+
+include(
+    ':app', ':parser-api', ':backdrop', ':macrobenchmark', ':reader-core', ':reader-novel', ':core-db', ':core-backup',
+    ':core-domain', ':core-net', ':core-source', ':core-library', ':source-host', ':parser-host', ':dex-convert', ':desktop-runtime',
+    ':desktop-player', ':core-ui', ':core-cloudflare', ':cloudstream-shared', ':source-tvbox', ':source-legado', ':core-local',
+    ':community-indexer',
+)
+// Optional desktop compatibility adapter compiles against caller-supplied pinned APIs; no external jars ship by default.
+def withDesktopApp = providers.gradleProperty('withDesktopApp').map { it != 'false' }.getOrElse(false)
+if (withDesktopApp || providers.gradleProperty('withMihonDesktopCompat').map { it != 'false' }.getOrElse(false)) {
+    include ':mihon-desktop-compat'
+    // Cloudstream plugins run in the same Android compatibility runtime.
+    include ':cloudstream-desktop'
+}
+if (withDesktopApp) include ':desktop-app'
+// T0.3 offline self-built NovelSourcery/Tsundoku fixture APKs (plan Phase 0 / T0.3). Each
+// module compiles against :app:exportTachiyomiAbi (host ABI jar) with compileOnly and packs
+// the real manifest morphologies the host's strict classifier/loader must accept or reject.
+//
+// These are dev-only application modules; they are gated behind `-PwithTsundokuFixtures`
+// (default OFF) so Android Studio's multi-module deployment and `installDebug` do not keep
+// reinstalling the fixture packages onto connected devices.
+def withTsundokuFixtures = providers.gradleProperty('withTsundokuFixtures').map { it != 'false' }.getOrElse(false)
+if (withTsundokuFixtures) {
+    include ':fixtures:tsundoku-14-single'
+    include ':fixtures:tsundoku-14-factory'
+    include ':fixtures:tsundoku-16-suspend'
+    include ':fixtures:tsundoku-ambiguous'
+}
+rootProject.name = "Kototoro"
+
+// SwiftUI's native composition root; shared core modules keep their existing platform targets.
+include ':ios-shared'
+if (providers.gradleProperty('withMihonIosCompat').map { it != 'false' }.getOrElse(false)) {
+    include ':mihon-ios-compat'
+    include ':mihon-ios-shims'
+}
+
+// 使用远程 DanmakuRenderEngine（本地工程 AGP 4.2.2 与当前 Gradle 不兼容）
+
+// 使用本地 kototoro-parsers 进行编译：通过复合构建替换远程依赖
+// 注释掉以使用在线版本（避免Java 8依赖问题）
+
+// includeBuild('../kototoro-parsers') {
+//     dependencySubstitution {
+//         // 将远程坐标 com.github.skepsun:kototoro-parsers 替换为本地项目
+//         substitute module('com.github.skepsun:kototoro-parsers') using project(':')
+//     }
+// }
+
+// 使用本地 kotatsu-parsers 进行编译：通过复合构建替换远程依赖
+// 注释掉以使用在线版本
+// includeBuild("../kotatsu-parsers") {
+//     dependencySubstitution {
+//         substitute module("com.github.Kotatsu-Redo:kotatsu-parsers-redo") using project(":")
+//     }
+// }

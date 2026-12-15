@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="new_chapters">
+        <item quantity="one">%1$d nieuwe hoofdstuk</item>
+        <item quantity="other">%1$d nieuwe hoofdstukken</item>
+    </plurals>
+    <plurals name="chapters">
+        <item quantity="one">%1$d hoofdstuk</item>
+        <item quantity="other">%1$d hoofdstukken</item>
+    </plurals>
+    <plurals name="minutes_ago">
+        <item quantity="one">%1$d minuut geleden</item>
+        <item quantity="other">%1$d minuten geleden</item>
+    </plurals>
+    <plurals name="hours_ago">
+        <item quantity="one">%1$d uur geleden</item>
+        <item quantity="other">%1$d uren geleden</item>
+    </plurals>
+    <plurals name="days_ago">
+        <item quantity="one">%1$d dag geleden</item>
+        <item quantity="other">%1$d dagen geleden</item>
+    </plurals>
+    <plurals name="months_ago">
+        <item quantity="one">%1$d maand geleden</item>
+        <item quantity="other">%1$d maanden geleden</item>
+    </plurals>
+    <plurals name="hours">
+        <item quantity="one">%1$d uur</item>
+        <item quantity="other">%1$d uren</item>
+    </plurals>
+    <plurals name="minutes">
+        <item quantity="one">%1$d minuut</item>
+        <item quantity="other">%1$d minuten</item>
+    </plurals>
+    <plurals name="feed_timeline_updates">
+        <item quantity="one">%1$d update</item>
+        <item quantity="other">%1$d updates</item>
+    </plurals>
+    <plurals name="history_grouped_sources">
+        <item quantity="one">%1$d bron</item>
+        <item quantity="other">%1$d bronnen</item>
+    </plurals>
+    <plurals name="home_enabled_sources">
+        <item quantity="one">%1$d ingeschakelde bron</item>
+        <item quantity="other">%1$d ingeschakelde bronnen</item>
+    </plurals>
+    <plurals name="home_updates_new_chapters">
+        <item quantity="one">%1$d nieuw hoofdstuk</item>
+        <item quantity="other">%1$d nieuwe hoofdstukken</item>
+    </plurals>
+    <plurals name="items">
+        <item quantity="one">%1$d item</item>
+        <item quantity="other">%1$d items</item>
+    </plurals>
+    <plurals name="old_chapters_in_total">
+        <item quantity="one">Totaal %1$d oud hoofdstuk</item>
+        <item quantity="other">Totaal %1$d oude hoofdstukken</item>
+    </plurals>
+    <plurals name="tracker_failed_in_a_row">
+        <item quantity="one">%1$d keer achter elkaar mislukt</item>
+        <item quantity="other">%1$d keer achter elkaar mislukt</item>
+    </plurals>
+    <plurals name="tracker_failing_titles_summary">
+        <item quantity="one">%1$d titel is %2$d of meer keer achter elkaar mislukt</item>
+        <item quantity="other">%1$d titels zijn %2$d of meer keer achter elkaar mislukt</item>
+    </plurals>
+    <plurals name="external_import_result_duplicates">
+        <item quantity="one">Deze import bevatte %1$d mogelijke dubbele groep.</item>
+        <item quantity="other">Deze import bevatte %1$d mogelijke dubbele groepen.</item>
+    </plurals>
+    <plurals name="favourites_folder_works">
+        <item quantity="one">%1$d werk</item>
+        <item quantity="other">%1$d werken</item>
+    </plurals>
+    <plurals name="search_failure_count">
+        <item quantity="one">%d mislukt</item>
+        <item quantity="other">%d mislukt</item>
+    </plurals>
+    <plurals name="search_result_count">
+        <item quantity="one">%d resultaat</item>
+        <item quantity="other">%d resultaten</item>
+    </plurals>
+    <plurals name="search_result_count_so_far">
+        <item quantity="one">%d resultaat tot nu toe</item>
+        <item quantity="other">%d resultaten tot nu toe</item>
+    </plurals>
+    <plurals name="search_retrying_sources">
+        <item quantity="one">Bezig met opnieuw proberen van %d bron…</item>
+        <item quantity="other">Bezig met opnieuw proberen van %d bronnen…</item>
+    </plurals>
+    <plurals name="search_source_progress">
+        <item quantity="one">%1$d/%2$d bron</item>
+        <item quantity="other">%1$d/%2$d bronnen</item>
+    </plurals>
+    <plurals name="search_sources_searched">
+        <item quantity="one">%d bron doorzocht</item>
+        <item quantity="other">%d bronnen doorzocht</item>
+    </plurals>
+</resources>

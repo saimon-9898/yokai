@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="items">
+        <item quantity="one">%1$d öge</item>
+        <item quantity="other">%1$d öge</item>
+    </plurals>
+    <plurals name="chapters">
+        <item quantity="one">%1$d bölüm</item>
+        <item quantity="other">%1$d bölüm</item>
+    </plurals>
+    <plurals name="hours_ago">
+        <item quantity="one">%1$d saat önce</item>
+        <item quantity="other">%1$d saat önce</item>
+    </plurals>
+    <plurals name="new_chapters">
+        <item quantity="one">%1$d yeni bölüm</item>
+        <item quantity="other">%1$d yeni bölüm</item>
+    </plurals>
+    <plurals name="days_ago">
+        <item quantity="one">%1$d gün önce</item>
+        <item quantity="other">%1$d gün önce</item>
+    </plurals>
+    <plurals name="minutes_ago">
+        <item quantity="one">%1$d dakika önce</item>
+        <item quantity="other">%1$d dakika önce</item>
+    </plurals>
+    <plurals name="months_ago">
+        <item quantity="one">%1$d ay önce</item>
+        <item quantity="other">%1$d ay önce</item>
+    </plurals>
+    <plurals name="hours">
+        <item quantity="one">%1$d saat</item>
+        <item quantity="other">%1$d saat</item>
+    </plurals>
+    <plurals name="minutes">
+        <item quantity="one">%1$d dakika</item>
+        <item quantity="other">%1$d dakika</item>
+    </plurals>
+    <plurals name="feed_timeline_updates">
+        <item quantity="one">%1$d güncelleme</item>
+        <item quantity="other">%1$d güncelleme</item>
+    </plurals>
+    <plurals name="old_chapters_in_total">
+        <item quantity="one">Toplam %1$d eski bölüm</item>
+        <item quantity="other">Toplam %1$d eski bölüm</item>
+    </plurals>
+    <plurals name="home_updates_new_chapters">
+        <item quantity="one">%1$d yeni bölüm</item>
+        <item quantity="other">%1$d yeni bölüm</item>
+    </plurals>
+    <plurals name="home_enabled_sources">
+        <item quantity="one">%1$d etkin kaynak</item>
+        <item quantity="other">%1$d etkin kaynak</item>
+    </plurals>
+    <plurals name="history_grouped_sources">
+        <item quantity="one">%1$d kaynak</item>
+        <item quantity="other">%1$d kaynak</item>
+    </plurals>
+    <plurals name="tracker_failing_titles_summary">
+        <item quantity="one">%1$d başlık art arda %2$d veya daha fazla kontrolde başarısız oldu</item>
+        <item quantity="other">%1$d başlık art arda %2$d veya daha fazla kontrolde başarısız oldu</item>
+    </plurals>
+    <plurals name="tracker_failed_in_a_row">
+        <item quantity="one">Art arda %1$d kez başarısız oldu</item>
+        <item quantity="other">Art arda %1$d kez başarısız oldu</item>
+    </plurals>
+    <plurals name="external_import_result_duplicates">
+        <item quantity="one">Bu içe aktarımla %1$d olası yinelenen grup geldi.</item>
+        <item quantity="other">Bu içe aktarımla %1$d olası yinelenen grup geldi.</item>
+    </plurals>
+    <plurals name="search_result_count">
+        <item quantity="one">%d sonuç</item>
+        <item quantity="other">%d sonuç</item>
+    </plurals>
+    <plurals name="search_result_count_so_far">
+        <item quantity="one">Şu ana kadar %d sonuç</item>
+        <item quantity="other">Şu ana kadar %d sonuç</item>
+    </plurals>
+    <plurals name="search_source_progress">
+        <item quantity="one">%1$d/%2$d kaynak</item>
+        <item quantity="other">%1$d/%2$d kaynak</item>
+    </plurals>
+    <plurals name="search_failure_count">
+        <item quantity="one">%d başarısız</item>
+        <item quantity="other">%d başarısız</item>
+    </plurals>
+    <plurals name="search_sources_searched">
+        <item quantity="one">%d kaynak arandı</item>
+        <item quantity="other">%d kaynak arandı</item>
+    </plurals>
+    <plurals name="search_retrying_sources">
+        <item quantity="one">%d kaynak yeniden deneniyor…</item>
+        <item quantity="other">%d kaynak yeniden deneniyor…</item>
+    </plurals>
+    <plurals name="favourites_folder_works">
+        <item quantity="one">%1$d eser</item>
+        <item quantity="other">%1$d eser</item>
+    </plurals>
+</resources>

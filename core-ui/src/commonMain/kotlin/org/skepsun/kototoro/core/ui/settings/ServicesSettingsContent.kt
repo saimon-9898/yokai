@@ -1,0 +1,169 @@
+package org.skepsun.kototoro.core.ui.settings
+
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import org.skepsun.kototoro.core.ui.text.uiString
+
+/**
+ * The services page Android's `ServicesSettingsScreen` and desktop's `DesktopServicesPage` now share.
+ *
+ * Every row is a preference the host already stores; the shared page only projects the current values and forwards the
+ * edits. Android's browse-tracking pair is nullable because Windows has no browse-tracking carousel yet — a switch that
+ * gates nothing would be worse than a missing row — and its Discord door arrives as an optional action for the same
+ * reason. The suggestions and statistics rows keep Android's "enabled"/"disabled" wording: when a switch is the only
+ * value on the row, the row's summary says which way it is set.
+ */
+data class ServicesSettingsUiState(
+    val suggestionsEnabled: Boolean,
+    val relatedContent: Boolean,
+    val statsEnabled: Boolean,
+    val readingTimeEstimation: Boolean,
+    val browseTracking: Boolean? = null,
+    val browseMoreTracking: Boolean = false,
+    /** Gap dividers in chapter lists; null on hosts whose chapter lists do not draw them, which hides the row. */
+    val missingChapterIndicators: Boolean? = null,
+    /** Community ratings and comments; null on hosts that do not have them yet, which hides the rows. */
+    val community: CommunityServicesState? = null,
+)
+
+data class CommunityServicesState(
+    val enabled: Boolean,
+    val nsfwRatings: Boolean,
+    /** `community_share_sources`: name the source a rating or comment was made on. */
+    val shareSources: Boolean = true,
+)
+
+/** Android's icons for the same rows; desktop passes none because its settings pages have no leading artwork. */
+data class ServicesSettingsRowIcons(
+    val suggestions: Painter? = null,
+    val browseTracking: Painter? = null,
+    val browseMoreTracking: Painter? = null,
+    val relatedContent: Painter? = null,
+    val stats: Painter? = null,
+    val readingTime: Painter? = null,
+    val discord: Painter? = null,
+)
+
+/** Android's extra door to the Discord RPC page; hosts without that screen leave it out. */
+data class ServicesSettingsAction(
+    val title: String,
+    val summary: String?,
+    val onClick: () -> Unit,
+)
+
+@Composable
+fun ServicesSettingsContent(
+    state: ServicesSettingsUiState,
+    onSuggestionsClick: () -> Unit,
+    onRelatedContentChange: (Boolean) -> Unit,
+    onStatsClick: () -> Unit,
+    onStatsEnabledChange: (Boolean) -> Unit,
+    onReadingTimeChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    /** Space a floating top bar takes; the rows scroll beneath it. */
+    contentPadding: PaddingValues = PaddingValues(0.dp),
+    enabled: Boolean = true,
+    icons: ServicesSettingsRowIcons = ServicesSettingsRowIcons(),
+    onBrowseTrackingChange: (Boolean) -> Unit = {},
+    onBrowseMoreTrackingChange: (Boolean) -> Unit = {},
+    onMissingChapterIndicatorsChange: (Boolean) -> Unit = {},
+    discordSettings: ServicesSettingsAction? = null,
+    onCommunityChange: (Boolean) -> Unit = {},
+    onCommunityNsfwChange: (Boolean) -> Unit = {},
+    onCommunityShareSourcesChange: (Boolean) -> Unit = {},
+    onCommunityRecoveryKeyClick: () -> Unit = {},
+    onCommunityNicknameClick: (() -> Unit)? = null,
+) {
+    @Composable
+    fun onOff(value: Boolean): String = if (value) uiString("enabled") else uiString("disabled")
+    Column(
+        modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(contentPadding).testTag("services-settings-content"),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        SettingsSectionHeader(uiString("services"))
+        SettingsGroup {
+            SettingsValueRow(uiString("suggestions"), onOff(state.suggestionsEnabled), null, enabled,
+                onSuggestionsClick, testTag = "services-suggestions",
+                leadingIcon = icons.suggestions)
+            if (state.browseTracking != null) {
+                SettingsRowDivider()
+                SettingsSwitchRow(uiString("browse_tracking_recommendations"),
+                    uiString("browse_tracking_recommendations_summary"),
+                    state.browseTracking, enabled, onBrowseTrackingChange,
+                    testTag = "services-browse-tracking", leadingIcon = icons.browseTracking)
+                if (state.browseTracking) {
+                    SettingsRowDivider()
+                    SettingsSwitchRow(uiString("browse_more_tracking_recommendations"),
+                        uiString("browse_more_tracking_recommendations_summary"),
+                        state.browseMoreTracking, enabled, onBrowseMoreTrackingChange,
+                        testTag = "services-browse-more-tracking",
+                        leadingIcon = icons.browseMoreTracking)
+                }
+            }
+            SettingsRowDivider()
+            SettingsSwitchRow(uiString("related_manga"), uiString("related_manga_summary"),
+                state.relatedContent, enabled, onRelatedContentChange,
+                testTag = "services-related-manga", leadingIcon = icons.relatedContent)
+            if (state.missingChapterIndicators != null) {
+                SettingsRowDivider()
+                SettingsSwitchRow(uiString("missing_chapter_indicators"),
+                    uiString("missing_chapter_indicators_summary"),
+                    state.missingChapterIndicators, enabled, onMissingChapterIndicatorsChange,
+                    testTag = "services-missing-chapters")
+            }
+            SettingsRowDivider()
+            // Android's split preference: the label opens the statistics screen, the switch turns recording on or off.
+            SettingsSplitSwitchRow(uiString("reading_stats"), onOff(state.statsEnabled),
+                state.statsEnabled, enabled, onStatsClick, onStatsEnabledChange,
+                testTag = "services-stats-open", switchTag = "services-stats-enabled",
+                leadingIcon = icons.stats)
+            SettingsRowDivider()
+            SettingsSwitchRow(uiString("reading_time_estimation"),
+                uiString("reading_time_estimation_summary"), state.readingTimeEstimation, enabled,
+                onReadingTimeChange, testTag = "services-reading-time",
+                leadingIcon = icons.readingTime)
+            if (discordSettings != null) {
+                SettingsRowDivider()
+                SettingsValueRow(discordSettings.title, discordSettings.summary, null, enabled,
+                    discordSettings.onClick, testTag = "services-discord",
+                    leadingIcon = icons.discord)
+            }
+        }
+        val community = state.community
+        if (community != null) {
+            SettingsSectionHeader(uiString("community"))
+            SettingsGroup {
+                // Turning it on asks first: the host shows what becomes public and sets up the identity.
+                SettingsSwitchRow(uiString("community_enabled"), uiString("community_enabled_summary"),
+                    community.enabled, enabled, onCommunityChange, testTag = "services-community")
+                if (community.enabled) {
+                    SettingsRowDivider()
+                    SettingsSwitchRow(uiString("community_nsfw_ratings"), uiString("community_nsfw_ratings_summary"),
+                        community.nsfwRatings, enabled, onCommunityNsfwChange, testTag = "services-community-nsfw")
+                    SettingsRowDivider()
+                    SettingsSwitchRow(uiString("community_share_sources"), uiString("community_share_sources_summary"),
+                        community.shareSources, enabled, onCommunityShareSourcesChange,
+                        testTag = "services-community-share-sources")
+                    SettingsRowDivider()
+                    SettingsValueRow(uiString("community_recovery_key"), uiString("community_recovery_key_summary"), null,
+                        enabled, onCommunityRecoveryKeyClick, testTag = "services-community-recovery-key")
+                    if (onCommunityNicknameClick != null) {
+                        SettingsRowDivider()
+                        SettingsValueRow(uiString("community_nickname"), uiString("community_nickname_summary"), null,
+                            enabled, onCommunityNicknameClick, testTag = "services-community-nickname")
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+        <plurals name="new_chapters">
+        <item quantity="one">%1$d 個新章節</item>
+        <item quantity="other">%1$d 個新章節</item>
+    </plurals>
+        <plurals name="chapters">
+        <item quantity="one">%1$d 章</item>
+        <item quantity="other">%1$d 個章節</item>
+    </plurals>
+        <plurals name="minutes_ago">
+        <item quantity="one">%1$d 分鐘前</item>
+        <item quantity="other">%1$d 分鐘前</item>
+    </plurals>
+        <plurals name="hours_ago">
+        <item quantity="one">%1$d 小時前</item>
+        <item quantity="other">%1$d 小時前</item>
+    </plurals>
+        <plurals name="days_ago">
+        <item quantity="one">%1$d 天前</item>
+        <item quantity="other">%1$d 天前</item>
+    </plurals>
+        <plurals name="months_ago">
+        <item quantity="one">%1$d 個月前</item>
+        <item quantity="other">%1$d 個月前</item>
+    </plurals>
+        <plurals name="hours">
+        <item quantity="one">%1$d 小時</item>
+        <item quantity="other">%1$d 小時</item>
+    </plurals>
+        <plurals name="minutes">
+        <item quantity="one">%1$d 分鐘</item>
+        <item quantity="other">%1$d 分鐘</item>
+    </plurals>
+        <plurals name="items">
+        <item quantity="one">%1$d 個項目</item>
+        <item quantity="other">%1$d 個項目</item>
+    </plurals>
+        <plurals name="feed_timeline_updates">
+        <item quantity="one">%1$d 個更新</item>
+        <item quantity="other">%1$d 條更新</item>
+    </plurals>
+        <plurals name="old_chapters_in_total">
+        <item quantity="one">總共 %1$d 個舊章節</item>
+        <item quantity="other">共 %1$d 箇舊章節</item>
+    </plurals>
+        <plurals name="home_updates_new_chapters">
+        <item quantity="one">%1$d 個新章節</item>
+        <item quantity="other">%1$d 個新章節</item>
+    </plurals>
+        <plurals name="home_enabled_sources">
+        <item quantity="one">%1$d 個啟用的來源</item>
+        <item quantity="other">已啟用 %1$d 個內容源</item>
+    </plurals>
+        <plurals name="history_grouped_sources">
+        <item quantity="one">%1$d 個來源</item>
+        <item quantity="other">%1$d 個來源</item>
+    </plurals>
+        <plurals name="tracker_failing_titles_summary">
+        <item quantity="one">%1$d 個標題連續失敗 %2$d 次或以上檢查</item>
+        <item quantity="other">%1$d 部作品連續檢查失敗 %2$d 次以上</item>
+    </plurals>
+        <plurals name="tracker_failed_in_a_row">
+        <item quantity="one">連續失敗 %1$d 次</item>
+        <item quantity="other">連續失敗 %1$d 次</item>
+    </plurals>
+    <plurals name="external_import_result_duplicates">
+        <item quantity="other">本次匯入帶來了 %1$d 組可能重複的作品。</item>
+    </plurals>
+    <plurals name="search_result_count">
+        <item quantity="other">%d 項結果</item>
+    </plurals>
+    <plurals name="search_result_count_so_far">
+        <item quantity="other">已找到 %d 項結果</item>
+    </plurals>
+    <plurals name="search_source_progress">
+        <item quantity="other">%1$d/%2$d 個來源</item>
+    </plurals>
+    <plurals name="search_failure_count">
+        <item quantity="other">%d 個失敗</item>
+    </plurals>
+    <plurals name="search_sources_searched">
+        <item quantity="other">已搜尋 %d 個來源</item>
+    </plurals>
+    <plurals name="search_retrying_sources">
+        <item quantity="other">正在重試 %d 個來源…</item>
+    </plurals>
+    <plurals name="favourites_folder_works">
+        <item quantity="one">%1$d 部作品</item>
+        <item quantity="other">%1$d 部作品</item>
+    </plurals>
+    <plurals name="explore_sources_show_more">
+        <item quantity="one">顯示其餘 %d 個來源</item>
+        <item quantity="other">顯示其餘 %d 個來源</item>
+    </plurals>
+    <plurals name="history_language_preset_hidden">
+        <item quantity="other">語言預設「%1$s」隱藏了 %2$d 筆歷史紀錄</item>
+    </plurals>
+    <plurals name="bulk_tracker_unbound_entries">
+        <item quantity="other">已同步的作品庫中有 %d 個未綁定條目</item>
+    </plurals>
+</resources>

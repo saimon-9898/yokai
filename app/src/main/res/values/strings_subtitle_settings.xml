@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="video_subtitle_settings">Subtitles settings</string>
+    <string name="video_subtitle_style">Typography</string>
+    <string name="video_subtitle_font_size">Font Size</string>
+    <string name="video_subtitle_border_size">Border Size</string>
+    <string name="video_subtitle_position">Position (Margin)</string>
+    <string name="video_subtitle_color_text">Text</string>
+    <string name="video_subtitle_color_border">Border</string>
+    <string name="video_subtitle_color_bg">Background</string>
+    <string name="video_subtitle_layout">Layout</string>
+    <string name="video_subtitle_colors">Colors</string>
+    <string name="video_subtitle_align_left">Left</string>
+    <string name="video_subtitle_align_center">Center</string>
+    <string name="video_subtitle_align_right">Right</string>
+    <string name="video_subtitle_color_alpha">Alpha</string>
+    <string name="video_subtitle_color_red">Red</string>
+    <string name="video_subtitle_color_green">Green</string>
+    <string name="video_subtitle_color_blue">Blue</string>
+    <string name="video_subtitle_background">Background</string>
+    <string name="video_subtitle_background_style">Background style</string>
+    <string name="video_subtitle_background_none">Off</string>
+    <string name="video_subtitle_background_bar">Full width</string>
+    <string name="video_subtitle_background_block">Text block</string>
+    <string name="video_subtitle_background_lines">Per line</string>
+    <string name="video_subtitle_background_corner_radius">Corner radius</string>
+    <string name="video_subtitle_background_padding_horizontal">Horizontal padding</string>
+    <string name="video_subtitle_background_padding_vertical">Vertical padding</string>
+    <string name="video_subtitle_background_hint">The background follows the subtitle text instead of forming a full-width bar.</string>
+    <string name="video_subtitle_font_family">Font</string>
+    <string name="video_subtitle_font_sans">Sans</string>
+    <string name="video_subtitle_font_serif">Serif</string>
+    <string name="video_subtitle_font_monospace">Monospace</string>
+    <string name="video_subtitle_font_import">Import font…</string>
+    <string name="video_subtitle_font_custom">Custom</string>
+    <string name="video_subtitle_edge_style">Edge style</string>
+    <string name="video_subtitle_edge_soft_shadow">Soft shadow</string>
+    <string name="video_subtitle_edge_outline">Outline</string>
+    <string name="video_subtitle_edge_drop_shadow">Drop shadow</string>
+    <string name="video_subtitle_edge_raised">Raised</string>
+    <string name="video_subtitle_edge_depressed">Depressed</string>
+    <string name="video_subtitle_font_invalid">That file isn\'t a usable font</string>
+</resources>

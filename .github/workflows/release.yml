@@ -1,0 +1,260 @@
+name: Build and Release
+
+on:
+  push:
+    tags:
+      - 'v*'  # 当推送 v* 标签时触发（如 v1.0.0）
+  repository_dispatch:
+    types: [trigger-release]  # 由 sync-parsers 触发
+  workflow_dispatch:  # 允许手动触发
+
+# 定义 tag 名称变量，根据触发方式选择来源
+env:
+  TAG_NAME: ${{ github.event_name == 'repository_dispatch' && github.event.client_payload.tag || github.ref_name }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: write
+    outputs:
+      built-sha: ${{ steps.checkout.outputs.commit }}
+      version-name: ${{ steps.version.outputs.version_name }}
+    
+    steps:
+    - name: Checkout code
+      id: checkout
+      uses: actions/checkout@v5
+      with:
+        ref: ${{ github.event_name == 'repository_dispatch' && github.event.client_payload.tag || github.sha }}
+        submodules: recursive
+        fetch-depth: 0
+    
+    - name: Set up JDK
+      uses: actions/setup-java@v5
+      with:
+        distribution: 'temurin'
+        java-version: '17'
+        cache: 'gradle'
+    
+    - name: Grant execute permission for gradlew
+      run: chmod +x gradlew
+    
+    - name: Decode keystore
+      env:
+        KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+      run: |
+        if [ -n "$KEYSTORE_BASE64" ]; then
+          echo "$KEYSTORE_BASE64" | base64 -d > release.keystore
+        else
+          echo "::error::Official Android signing keystore is missing; refusing to publish a debug-signed update."
+          exit 1
+        fi
+    
+    - name: Prepare checked LAN pairing component
+      run: bash .github/scripts/prepare-android-lan-sync.sh
+
+    - name: Build Release APK
+      run: |
+        ./gradlew :app:assembleRelease --no-daemon --stacktrace \
+          -PRELEASE_STORE_FILE=../release.keystore \
+          -PRELEASE_STORE_PASSWORD="${{ secrets.KEYSTORE_PASSWORD || 'password' }}" \
+          -PRELEASE_KEY_ALIAS="${{ secrets.KEY_ALIAS || 'release' }}" \
+          -PRELEASE_KEY_PASSWORD="${{ secrets.KEY_PASSWORD || 'password' }}"
+    
+    - name: Get version info
+      id: version
+      run: |
+        VERSION_NAME=$(./gradlew -q printVersionName --no-daemon | tail -n 1)
+        VERSION_CODE=$(./gradlew -q printVersionCode --no-daemon | tail -n 1)
+        echo "version_name=$VERSION_NAME" >> $GITHUB_OUTPUT
+        echo "version_code=$VERSION_CODE" >> $GITHUB_OUTPUT
+        echo "Version: $VERSION_NAME ($VERSION_CODE)"
+    
+    - name: List build outputs
+      run: |
+        echo "Listing APK outputs:"
+        find app/build/outputs/apk -name "*.apk" -type f
+    
+    - name: Collect Release APKs
+      id: assets
+      run: |
+        mkdir -p release
+        shopt -s nullglob
+        APK_FILES=(app/build/outputs/apk/release/*.apk)
+        if [ ${#APK_FILES[@]} -eq 0 ]; then
+          echo "Error: No APK file found in app/build/outputs/apk/release"
+          exit 1
+        fi
+
+        for apk in "${APK_FILES[@]}"; do
+          filename=$(basename "$apk")
+          abi="${filename#app-}"
+          abi="${abi%-release-unsigned.apk}"
+          abi="${abi%-release.apk}"
+          if [ "$abi" = "$filename" ] || [ -z "$abi" ]; then
+            abi="universal"
+          fi
+          if [ "$abi" = "universal" ]; then
+            # Keep legacy filename for compatibility with old update clients.
+            target="release/Kototoro-${{ steps.version.outputs.version_name }}-release.apk"
+          else
+            target="release/Kototoro-${{ steps.version.outputs.version_name }}-${abi}-release.apk"
+          fi
+          cp "$apk" "$target"
+        done
+    
+    - name: Generate Changelog
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: |
+        python3 .github/scripts/release_notes.py "$TAG_NAME" --ref HEAD \
+          --use-published-notes --output "$RUNNER_TEMP/release-notes.md"
+
+    - name: Create Release
+      uses: softprops/action-gh-release@v2
+      with:
+        tag_name: ${{ env.TAG_NAME }}
+        name: ${{ env.TAG_NAME }}
+        files: |
+          release/*.apk
+        body_path: ${{ runner.temp }}/release-notes.md
+        draft: false
+        prerelease: false
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  windows:
+    needs: build
+    permissions:
+      contents: read
+    uses: ./.github/workflows/windows-build.yml
+    secrets:
+      GOOGLE_DRIVE_DESKTOP_CLIENT_SECRET: ${{ secrets.GOOGLE_DRIVE_DESKTOP_CLIENT_SECRET }}
+    with:
+      ref: ${{ needs.build.outputs.built-sha }}
+      channel: release
+      version-name: ${{ needs.build.outputs.version-name }}
+      compatibility-url: ${{ vars.WINDOWS_COMPATIBILITY_URL }}
+
+  publish-windows:
+    needs: [build, windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: ${{ needs.windows.outputs.artifact-name }}
+          path: release-windows
+      - name: Attach Windows packages to Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh release view "$TAG_NAME" >/dev/null
+          gh release upload "$TAG_NAME" release-windows/* --clobber
+
+  macos:
+    needs: [build, windows]
+    permissions:
+      contents: read
+    uses: ./.github/workflows/macos-build.yml
+    secrets:
+      GOOGLE_DRIVE_DESKTOP_CLIENT_SECRET: ${{ secrets.GOOGLE_DRIVE_DESKTOP_CLIENT_SECRET }}
+    with:
+      ref: ${{ needs.build.outputs.built-sha }}
+      channel: release
+      version-name: ${{ needs.build.outputs.version-name }}
+      compatibility-artifact: ${{ needs.windows.outputs.artifact-name }}
+
+  publish-macos:
+    needs: [build, macos]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: ${{ needs.macos.outputs.artifact-pattern }}
+          path: release-macos
+          merge-multiple: true
+      - name: Attach macOS packages to Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh release view "$TAG_NAME" >/dev/null
+          gh release upload "$TAG_NAME" release-macos/* --clobber
+
+  linux:
+    needs: build
+    permissions:
+      contents: read
+    uses: ./.github/workflows/linux-build.yml
+    secrets:
+      GOOGLE_DRIVE_DESKTOP_CLIENT_SECRET: ${{ secrets.GOOGLE_DRIVE_DESKTOP_CLIENT_SECRET }}
+    with:
+      ref: ${{ needs.build.outputs.built-sha }}
+      compatibility-url: ${{ vars.WINDOWS_COMPATIBILITY_URL }}
+
+  publish-linux:
+    needs: [build, linux]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: ${{ needs.linux.outputs.artifact-name }}
+          path: release-linux
+      - name: Attach the Linux package to Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh release view "$TAG_NAME" >/dev/null
+          gh release upload "$TAG_NAME" release-linux/* --clobber
+
+  ios:
+    needs: build
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ios-build.yml
+    with:
+      ref: ${{ needs.build.outputs.built-sha }}
+      channel: release
+      version-name: ${{ needs.build.outputs.version-name }}
+
+  publish-ios:
+    needs: [build, ios]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: ${{ needs.ios.outputs.artifact-name }}
+          path: release-ios
+      - name: Attach iOS package to Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh release view "$TAG_NAME" >/dev/null
+          gh release upload "$TAG_NAME" release-ios/* --clobber
+      # The docs site rebuilds the AltStore sources from the releases, so the new IPA appears in them.
+      - name: Refresh AltStore sources
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh workflow run docs-pages.yml --repo "${{ github.repository }}" --ref devel

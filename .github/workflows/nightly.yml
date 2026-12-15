@@ -1,0 +1,243 @@
+name: Nightly Build
+
+on:
+  schedule:
+    # 02:00 Asia/Shanghai. GitHub Actions may start this with a small delay.
+    - cron: '0 18 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: nightly-build-${{ github.ref_name }}
+  cancel-in-progress: true
+
+env:
+  NIGHTLY_REPOSITORY: Kototoro-app/Kototoro-Nightly
+  # Scheduled runs build devel; a manual run builds the branch it was dispatched on.
+  BUILD_REF: ${{ github.event_name == 'workflow_dispatch' && github.ref_name || 'devel' }}
+  # Only devel builds reach the public Nightly channel that users update from over OTA.
+  PUBLISH_NIGHTLY: ${{ github.event_name != 'workflow_dispatch' || github.ref_name == 'devel' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    outputs:
+      built-sha: ${{ steps.assets.outputs.built_sha }}
+      version-name: ${{ steps.assets.outputs.version_name }}
+      tag: ${{ steps.assets.outputs.tag }}
+
+    steps:
+      - name: Checkout ${{ env.BUILD_REF }}
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ env.BUILD_REF }}
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Decode release keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          test -n "$KEYSTORE_BASE64"
+          echo "$KEYSTORE_BASE64" | base64 --decode > release.keystore
+
+      - name: Prepare checked LAN pairing component
+        run: bash .github/scripts/prepare-android-lan-sync.sh
+
+      - name: Build Nightly APK
+        run: |
+          ./gradlew :app:assembleNightly --no-daemon --stacktrace \
+            -PRELEASE_STORE_FILE=../release.keystore \
+            -PRELEASE_STORE_PASSWORD="${{ secrets.KEYSTORE_PASSWORD }}" \
+            -PRELEASE_KEY_ALIAS="${{ secrets.KEY_ALIAS }}" \
+            -PRELEASE_KEY_PASSWORD="${{ secrets.KEY_PASSWORD }}"
+
+      - name: Collect APKs
+        id: assets
+        run: |
+          set -euo pipefail
+          date_utc=$(date -u +%Y%m%d)
+          version_name="N${date_utc}"
+          mkdir -p release
+          shopt -s nullglob
+          apk_files=(app/build/outputs/apk/nightly/*.apk)
+          test "${#apk_files[@]}" -gt 0
+
+          for apk in "${apk_files[@]}"; do
+            filename=$(basename "$apk")
+            case "$filename" in
+              *arm64-v8a*) abi=arm64-v8a ;;
+              *armeabi-v7a*) abi=armeabi-v7a ;;
+              *x86_64*) abi=x86_64 ;;
+              *x86*) abi=x86 ;;
+              *universal*) abi=universal ;;
+              *) echo "Unknown APK ABI: $filename" >&2; exit 1 ;;
+            esac
+            cp "$apk" "release/Kototoro-${version_name}-${abi}-nightly.apk"
+          done
+
+          echo "version_name=${version_name}" >> "$GITHUB_OUTPUT"
+          echo "built_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "artifact_name=Kototoro-${version_name}-$(echo "$BUILD_REF" | tr '/' '-')" >> "$GITHUB_OUTPUT"
+          echo "tag=nightly-${date_utc}" >> "$GITHUB_OUTPUT"
+          find release -type f -maxdepth 1 -print
+
+      # Branch builds are for device testing: ship the arm64-v8a APK only, not every ABI.
+      - name: Upload branch build
+        if: env.PUBLISH_NIGHTLY != 'true'
+        uses: actions/upload-artifact@v6
+        with:
+          name: ${{ steps.assets.outputs.artifact_name }}
+          path: release/*-arm64-v8a-nightly.apk
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+      - name: Publish Nightly Release
+        if: env.PUBLISH_NIGHTLY == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.NIGHTLY_RELEASE_TOKEN }}
+          TAG_NAME: ${{ steps.assets.outputs.tag }}
+          VERSION_NAME: ${{ steps.assets.outputs.version_name }}
+          BUILT_SHA: ${{ steps.assets.outputs.built_sha }}
+        run: |
+          set -euo pipefail
+          test -n "$GH_TOKEN"
+          notes="Automated Nightly build from ${BUILD_REF} at ${BUILT_SHA}."
+
+          if gh release view "$TAG_NAME" --repo "$NIGHTLY_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG_NAME" release/*.apk \
+              --repo "$NIGHTLY_REPOSITORY" \
+              --clobber
+            gh release edit "$TAG_NAME" \
+              --repo "$NIGHTLY_REPOSITORY" \
+              --title "$VERSION_NAME" \
+              --notes "$notes"
+          else
+            gh release create "$TAG_NAME" release/*.apk \
+              --repo "$NIGHTLY_REPOSITORY" \
+              --title "$VERSION_NAME" \
+              --notes "$notes" \
+              --prerelease
+          fi
+
+  windows:
+    needs: build
+    permissions:
+      contents: read
+    uses: ./.github/workflows/windows-build.yml
+    secrets:
+      GOOGLE_DRIVE_DESKTOP_CLIENT_SECRET: ${{ secrets.GOOGLE_DRIVE_DESKTOP_CLIENT_SECRET }}
+    with:
+      ref: ${{ needs.build.outputs.built-sha }}
+      channel: nightly
+      version-name: ${{ needs.build.outputs.version-name }}
+      compatibility-url: ${{ vars.WINDOWS_COMPATIBILITY_URL }}
+
+  publish-windows:
+    needs: [build, windows]
+    if: github.event_name != 'workflow_dispatch' || github.ref_name == 'devel'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: ${{ needs.windows.outputs.artifact-name }}
+          path: release-windows
+      - name: Attach Windows package to Nightly Release
+        env:
+          GH_TOKEN: ${{ secrets.NIGHTLY_RELEASE_TOKEN }}
+          TAG_NAME: ${{ needs.build.outputs.tag }}
+        run: |
+          set -euo pipefail
+          test -n "$GH_TOKEN"
+          gh release view "$TAG_NAME" --repo "$NIGHTLY_REPOSITORY" >/dev/null
+          gh release upload "$TAG_NAME" release-windows/* --repo "$NIGHTLY_REPOSITORY" --clobber
+
+  macos:
+    needs: [build, windows]
+    permissions:
+      contents: read
+    uses: ./.github/workflows/macos-build.yml
+    secrets:
+      GOOGLE_DRIVE_DESKTOP_CLIENT_SECRET: ${{ secrets.GOOGLE_DRIVE_DESKTOP_CLIENT_SECRET }}
+    with:
+      ref: ${{ needs.build.outputs.built-sha }}
+      channel: nightly
+      version-name: ${{ needs.build.outputs.version-name }}
+      compatibility-artifact: ${{ needs.windows.outputs.artifact-name }}
+
+  publish-macos:
+    needs: [build, macos]
+    if: github.event_name != 'workflow_dispatch' || github.ref_name == 'devel'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: ${{ needs.macos.outputs.artifact-pattern }}
+          path: release-macos
+          merge-multiple: true
+      - name: Attach macOS packages to Nightly Release
+        env:
+          GH_TOKEN: ${{ secrets.NIGHTLY_RELEASE_TOKEN }}
+          TAG_NAME: ${{ needs.build.outputs.tag }}
+        run: |
+          set -euo pipefail
+          test -n "$GH_TOKEN"
+          gh release view "$TAG_NAME" --repo "$NIGHTLY_REPOSITORY" >/dev/null
+          gh release upload "$TAG_NAME" release-macos/* --repo "$NIGHTLY_REPOSITORY" --clobber
+
+  ios:
+    needs: build
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ios-build.yml
+    with:
+      ref: ${{ needs.build.outputs.built-sha }}
+      channel: nightly
+      version-name: ${{ needs.build.outputs.version-name }}
+
+  publish-ios:
+    needs: [build, ios]
+    if: github.event_name != 'workflow_dispatch' || github.ref_name == 'devel'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: ${{ needs.ios.outputs.artifact-name }}
+          path: release-ios
+      - name: Attach iOS package to Nightly Release
+        env:
+          GH_TOKEN: ${{ secrets.NIGHTLY_RELEASE_TOKEN }}
+          TAG_NAME: ${{ needs.build.outputs.tag }}
+        run: |
+          set -euo pipefail
+          test -n "$GH_TOKEN"
+          gh release view "$TAG_NAME" --repo "$NIGHTLY_REPOSITORY" >/dev/null
+          gh release upload "$TAG_NAME" release-ios/* --repo "$NIGHTLY_REPOSITORY" --clobber
+      # The docs site rebuilds the AltStore sources from the releases, so the new IPA appears in them.
+      - name: Refresh AltStore sources
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh workflow run docs-pages.yml --repo "${{ github.repository }}" --ref devel

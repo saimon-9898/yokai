@@ -1,0 +1,922 @@
+import org.gradle.api.DefaultTask
+import org.gradle.api.file.ConfigurableFileCollection
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.tasks.CacheableTask
+import org.gradle.api.tasks.InputFile
+import org.gradle.api.tasks.InputFiles
+import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.PathSensitive
+import org.gradle.api.tasks.PathSensitivity
+import org.gradle.api.tasks.TaskAction
+import java.time.LocalDateTime
+import java.util.Locale
+import java.util.zip.ZipFile
+
+plugins {
+	id 'com.android.application'
+	id 'com.google.devtools.ksp'
+	id 'kotlin-parcelize'
+	id 'com.google.dagger.hilt.android'
+	id 'org.jetbrains.kotlin.plugin.serialization'
+	id 'org.jetbrains.kotlin.plugin.compose'
+	// enable if needed
+	// id 'dev.reformator.stacktracedecoroutinator'
+}
+
+// The Room database now lives in :core-db, which also exports the schema JSON into this module's
+// schemas/ directory. The directory stays here: it is tracked and androidTest reads it as assets.
+
+composeCompiler {
+	stabilityConfigurationFiles.add(layout.projectDirectory.file('compose-stability.conf'))
+}
+
+def allAbiFilters = ['arm64-v8a', 'armeabi-v7a', 'x86_64', 'x86']
+def requestedTaskNames = gradle.startParameter.taskNames.collect { it.toLowerCase(Locale.ROOT) }
+def debugOnlyAbiBuild = !requestedTaskNames.isEmpty() &&
+	requestedTaskNames.any { it.contains('debug') } &&
+	requestedTaskNames.every { !it.contains('release') && !it.contains('nightly') }
+def lanPairingExperimental = providers.gradleProperty('kototoroLanPairingExperimental').getOrElse('false') == 'true'
+// Official APK workflows explicitly enable this with a complete, verified native artifact.
+def lanSyncRelease = providers.gradleProperty('kototoroLanSyncRelease').getOrElse('false') == 'true'
+def lanPairingNativeArtifact = providers.gradleProperty('kototoroLanPairingNativeArtifact').orNull
+if (lanPairingNativeArtifact != null && !lanPairingExperimental && !lanSyncRelease) {
+	throw new GradleException('A LAN pairing native artifact requires an enabled LAN sync build')
+}
+if (lanSyncRelease && lanPairingNativeArtifact == null) {
+	throw new GradleException('kototoroLanSyncRelease requires a verified Android LAN pairing artifact')
+}
+def activeAbiFilters = debugOnlyAbiBuild ? ['arm64-v8a'] : allAbiFilters
+
+android {
+	// Phase B: Compose 1.12 requires compileSdk 37; targetSdk stays 36
+	// (Android 17 orientation-lock behavior rework is tracked in Phase E).
+	// Compose ui 1.13 (BlurRadiusSpec, immersive edge blur) further requires the 37.1 minor SDK.
+	compileSdk {
+		version = release(37) {
+			minorApiLevel = 1
+		}
+	}
+	namespace = 'org.skepsun.kototoro'
+
+	signingConfigs {
+		release {
+			// Only configure signing if properties are provided
+			if (project.hasProperty('RELEASE_STORE_FILE')) {
+				storeFile = file(RELEASE_STORE_FILE)
+				storePassword = RELEASE_STORE_PASSWORD
+				keyAlias = RELEASE_KEY_ALIAS
+				keyPassword = RELEASE_KEY_PASSWORD
+			}
+		}
+	}
+
+	defaultConfig {
+		// Fork identity: deliberately different from the upstream Kototoro applicationId so
+		// this build installs side-by-side with (and is never overwritten by) upstream
+		// releases. The Kotlin namespace stays org.skepsun.kototoro for source compatibility.
+		applicationId 'app.yokai.reader'
+		minSdk = 26
+		// Phase E: targetSdk 37. Large-screen orientation locks are skipped in
+		// ScreenOrientationHelper to match Android 17 behavior.
+		targetSdk = 37
+		versionCode = 1290
+		versionName = '2.6.8'
+		manifestPlaceholders = [
+			appClassName: 'org.skepsun.kototoro.KototoroApp'
+		]
+		generatedDensities = []
+		testInstrumentationRunner 'org.skepsun.kototoro.HiltTestRunner'
+		androidResources {
+			// https://issuetracker.google.com/issues/408030127
+			generateLocaleConfig = false
+		}
+		def localProperties = new Properties()
+		def localPropertiesFile = rootProject.file('local.properties')
+		if (localPropertiesFile.exists()) {
+			localProperties.load(new FileInputStream(localPropertiesFile))
+		}
+		resValue 'string', 'tg_backup_bot_token', localProperties.getProperty('tg_backup_bot_token', '')
+		buildConfigField 'boolean', 'LAN_SYNC_AVAILABLE', 'false'
+		buildConfigField 'String', 'MANGABAKA_CLIENT_ID', groovy.json.JsonOutput.toJson(
+			providers.gradleProperty('mangabakaClientId').getOrElse(
+				localProperties.getProperty('mangabaka_client_id', 'vCGYJtdnDzunRzShmuaKlkjwVKkMIwcA')
+			)
+		)
+		def dandanAppId = (project.findProperty('dandanplay.appId')
+			?: localProperties.getProperty('dandanplay.appId')
+			?: 'demo_app_id').toString()
+		def dandanAppSecret = (project.findProperty('dandanplay.appSecret')
+			?: localProperties.getProperty('dandanplay.appSecret')
+			?: 'demo_app_secret').toString()
+		buildConfigField 'String', 'DANDANPLAY_APP_ID', "\"${dandanAppId}\""
+		buildConfigField 'String', 'DANDANPLAY_APP_SECRET', "\"${dandanAppSecret}\""
+		externalNativeBuild {
+			cmake {
+				cppFlags ""
+				abiFilters(*activeAbiFilters)
+			}
+		}
+	}
+	externalNativeBuild {
+		cmake {
+			path "src/main/cpp/CMakeLists.txt"
+			version = "3.22.1"
+		}
+	}
+	buildTypes {
+		debug {
+			applicationIdSuffix = '.debug'
+			buildConfigField 'boolean', 'LAN_SYNC_AVAILABLE', lanPairingExperimental && lanPairingNativeArtifact != null ? 'true' : 'false'
+		}
+		release {
+			buildConfigField 'boolean', 'LAN_SYNC_AVAILABLE', lanSyncRelease ? 'true' : 'false'
+			minifyEnabled true
+			shrinkResources = true
+			proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+			// Only apply signing config if it's properly configured
+			if (project.hasProperty('RELEASE_STORE_FILE')) {
+				signingConfig = signingConfigs.release
+			}
+		}
+		benchmark {
+			initWith release
+			buildConfigField 'boolean', 'LAN_SYNC_AVAILABLE', 'false'
+			signingConfig = signingConfigs.debug
+			matchingFallbacks = ['release']
+		}
+		nightly {
+			initWith release
+			applicationIdSuffix = '.nightly'
+			matchingFallbacks = ['release', 'debug']
+		}
+	}
+	splits {
+		abi {
+			enable = true
+			reset()
+			include(*activeAbiFilters)
+			universalApk = !debugOnlyAbiBuild
+		}
+	}
+	buildFeatures {
+		viewBinding = true
+		buildConfig = true
+		compose = true
+		// AGP 9: resValues defaults to false; tg_backup_bot_token is injected via resValue.
+		resValues = true
+	}
+	packaging {
+		jniLibs {
+			useLegacyPackaging = true
+			pickFirsts += [
+				'lib/arm64-v8a/libquickjs.so',
+				'lib/armeabi-v7a/libquickjs.so',
+				'lib/x86/libquickjs.so',
+				'lib/x86_64/libquickjs.so',
+				'**/libc++_shared.so'
+			]
+		}
+		resources {
+			excludes += [
+				'META-INF/README.md',
+				'META-INF/NOTICE.md',
+				'META-INF/LICENSE.md',
+				'META-INF/LICENSE-notice.md',
+				'META-INF/versions/9/OSGI-INF/MANIFEST.MF',
+				'META-INF/AL2.0',
+				'META-INF/LGPL2.1',
+				// djl/tokenizers ships desktop binaries that are useless for Android APK.
+				'native/lib/osx-aarch64/**',
+				'native/lib/win-x86_64/**',
+				'native/lib/linux-x86_64/**'
+			]
+		}
+	}
+	sourceSets {
+		androidTest.assets.srcDirs += files("$projectDir/schemas".toString())
+		main.java.srcDirs += 'src/main/kotlin/'
+		debug.kotlin.srcDir(lanPairingExperimental ? 'src/lanPairing/kotlin' : 'src/noLanCamera/kotlin')
+		release.kotlin.srcDir(lanSyncRelease ? 'src/lanPairing/kotlin' : 'src/noLanCamera/kotlin')
+		nightly.kotlin.srcDir(lanSyncRelease ? 'src/lanPairing/kotlin' : 'src/noLanCamera/kotlin')
+		benchmark.kotlin.srcDir('src/noLanCamera/kotlin')
+		if (lanPairingExperimental) {
+			debug.manifest.srcFile('src/lanPairing/AndroidManifest.xml')
+		}
+		if (lanSyncRelease) {
+			release.manifest.srcFile('src/lanRelease/AndroidManifest.xml')
+			nightly.manifest.srcFile('src/lanRelease/AndroidManifest.xml')
+		}
+		if (lanPairingNativeArtifact != null) {
+			def artifact = file(lanPairingNativeArtifact)
+			def metadata = new File(artifact, 'BUILD-INFO.txt')
+			def checksums = new File(artifact, 'SHA256SUMS')
+			def nativeRoot = new File(artifact, 'jniLibs')
+			def assetRoot = new File(artifact, 'assets')
+			def license = new File(assetRoot, 'kototoro-lan-pairing/MbedTLS-LICENSE.txt')
+			def expected = allAbiFilters.collect { abi -> "jniLibs/$abi/libkototoro_lan_pairing.so".toString() }
+			expected += ['BUILD-INFO.txt', 'assets/kototoro-lan-pairing/MbedTLS-LICENSE.txt',
+				'assets/kototoro-lan-pairing/TF-PSA-Crypto-LICENSE.txt']
+			def packaged = fileTree(nativeRoot).files + fileTree(assetRoot).files + [metadata]
+			def names = packaged.collect { artifact.toPath().relativize(it.toPath()).toString().replace(File.separator, '/') }
+			if (!checksums.isFile() || !license.isFile() || !metadata.isFile() ||
+				!metadata.readLines('UTF-8').contains('target=android') ||
+				names.toSet() != expected.toSet()) {
+				throw new GradleException('Provide a complete Android artifact from build-elf-pake.sh')
+			}
+			def entries = checksums.readLines('UTF-8')
+			for (def input : packaged) {
+				def digest = java.security.MessageDigest.getInstance('SHA-256').digest(input.bytes).encodeHex().toString()
+				def path = artifact.toPath().relativize(input.toPath()).toString().replace(File.separator, '/')
+				if (!entries.contains("$digest  ./$path".toString())) {
+					throw new GradleException("Invalid SHA-256 for LAN pairing artifact: $path")
+				}
+			}
+			if (lanPairingExperimental) {
+				debug.jniLibs.srcDir(nativeRoot)
+				debug.assets.srcDir(assetRoot)
+			}
+			if (lanSyncRelease) {
+				release.jniLibs.srcDir(nativeRoot)
+				release.assets.srcDir(assetRoot)
+				nightly.jniLibs.srcDir(nativeRoot)
+				nightly.assets.srcDir(assetRoot)
+			}
+		}
+		benchmark.kotlin.srcDirs += 'src/release/kotlin/'
+		benchmark.res.srcDirs += 'src/release/res/'
+		test.java.srcDirs += 'src/test/kotlin/'
+		androidTest.java.srcDirs += 'src/androidTest/kotlin/'
+	}
+	compileOptions {
+		coreLibraryDesugaringEnabled = true
+		sourceCompatibility JavaVersion.VERSION_11
+		targetCompatibility JavaVersion.VERSION_11
+	}
+	kotlin {
+		compilerOptions {
+			jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_11
+			// all: emit concrete interface default methods AND javac-style `-CC` bridge
+			// classes (e.g. NovelSource$-CC.$default$isNovelSource) that NovelSourcery /
+			// Tsundoku extensions reference; modern Mihon extensions compile against
+			// jvm-default=all source-api so they rely on the inline interface defaults.
+			freeCompilerArgs.addAll(
+				'-Xjvm-default=all',
+				'-opt-in=kotlin.ExperimentalStdlibApi',
+				'-opt-in=kotlinx.coroutines.ExperimentalCoroutinesApi',
+				'-opt-in=kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi',
+				'-opt-in=kotlinx.coroutines.InternalForInheritanceCoroutinesApi',
+				'-opt-in=kotlinx.coroutines.FlowPreview',
+				'-opt-in=kotlin.contracts.ExperimentalContracts',
+				'-opt-in=coil3.annotation.ExperimentalCoilApi',
+				'-opt-in=coil3.annotation.InternalCoilApi',
+				'-opt-in=kotlinx.serialization.ExperimentalSerializationApi',
+				'-opt-in=org.skepsun.kototoro.parsers.InternalParsersApi',
+				'-Xjspecify-annotations=strict',
+				'-Xannotation-default-target=first-only',
+			)
+		}
+	}
+	lint {
+		abortOnError = true
+		checkReleaseBuilds = false
+		disable 'MissingTranslation', 'PrivateResource', 'SetJavaScriptEnabled', 'SimpleDateFormat'
+	}
+	def extendedPropertyTests = providers.gradleProperty('kototoro.extendedPropertyTests')
+		.map { it.toBoolean() }
+		.getOrElse(false)
+	testOptions {
+		unitTests.includeAndroidResources = true
+		unitTests.returnDefaultValues = true
+		unitTests.all {
+			useJUnitPlatform()
+			systemProperty 'kotest.framework.classpath.scanning.autoscan.disable', 'true'
+			if (extendedPropertyTests) {
+				// Match the largest former 100 x 1,000 budget without repeating fixture setup.
+				systemProperty 'kotest.proptest.default.iteration.count', '100000'
+			}
+			maxParallelForks = Math.max(1, Math.min(2, Runtime.runtime.availableProcessors().intdiv(2)))
+		}
+		animationsDisabled = true
+	}
+	// AGP 9 removed the legacy applicationVariants API; nightly version overrides use the
+	// Variant API instead (AGENTS.md: nightly versionCode/versionName are date-generated).
+	androidComponents {
+		onVariants(selector().all(), { variant ->
+			def capName = variant.name.capitalize()
+			def genUiStrings = tasks.register("generate${capName}UiStringIds", GenerateAndroidUiStringIdsTask) {
+				uiSources.from(
+					fileTree(rootProject.file('core-ui/src/commonMain/kotlin')) { include '**/*.kt' },
+					fileTree('src/main/kotlin') { include '**/*.kt' },
+				)
+				resourceCatalogs.from(
+					fileTree('src/main/res/values') { include '*.xml' },
+				)
+				contentTypesFile.set(
+					rootProject.file('parser-api/src/commonMain/kotlin/org/skepsun/kototoro/parsers/model/ContentType.kt'),
+				)
+			}
+			variant.sources.kotlin.addGeneratedSourceDirectory(genUiStrings) { it.outputDir }
+		})
+		onVariants(selector().withName('nightly'), { variant ->
+			def now = LocalDateTime.now()
+			variant.outputs.each { output ->
+				output.versionCode.set(now.format("yyMMdd").toInteger())
+				output.versionName.set('N' + now.format("yyyyMMdd"))
+			}
+		})
+	}
+}
+
+
+hilt {
+    // Enable aggregating task for KSP/Hilt to avoid generic assisted factory validation issues in release
+    enableAggregatingTask = true
+}
+
+def tsukiRuntimeSource = configurations.create('tsukiRuntimeSource') {
+	canBeConsumed = false
+	canBeResolved = true
+	transitive = false
+}
+def tsukiSourceJar = tsukiRuntimeSource.elements.map { artifacts ->
+	if (artifacts.size() != 1) {
+		throw new GradleException("Expected one Tsuki runtime artifact, found ${artifacts.size()}")
+	}
+	artifacts.first().asFile
+}
+def tsukiSanitizedJarTask = tasks.register('prepareTsukiRuntimeJar', Jar) {
+	archiveBaseName.set('tsuki-runtime')
+	destinationDirectory.set(layout.buildDirectory.dir('generated/tsuki'))
+	duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+	preserveFileTimestamps = false
+	reproducibleFileOrder = true
+
+	from(zipTree(tsukiSourceJar)) {
+		// parser-api owns this shared ABI. Tsuki 1.0.5 accidentally bundles another copy.
+		exclude 'org/koitharu/kotatsu/core/parser/CSSBackground*.class'
+	}
+
+	doLast {
+		def outputJar = archiveFile.get().asFile
+		ZipFile zipFile = new ZipFile(outputJar)
+		try {
+			def duplicateClass = zipFile.entries().find { entry ->
+				entry.name.startsWith('org/koitharu/kotatsu/core/parser/CSSBackground') &&
+					entry.name.endsWith('.class')
+			}
+			if (duplicateClass != null) {
+				throw new GradleException("Sanitized Tsuki jar still contains ${duplicateClass.name}")
+			}
+			if (zipFile.getEntry('tsuki/MangaParser.class') == null) {
+				throw new GradleException('Sanitized Tsuki jar is missing tsuki/MangaParser.class')
+			}
+		} finally {
+			zipFile.close()
+		}
+	}
+}
+def tsukiRuntimeJar = files(tsukiSanitizedJarTask.flatMap { it.archiveFile })
+
+def cloudstreamSourceJar = layout.projectDirectory.file('libs/cloudstream3-library-jvm-1.0.1.jar')
+// Official library:jvmJar built from recloudstream/cloudstream commit caf0db3dc13bd75a496d4a94152bb8f22f8fdb1e.
+def cloudstreamSourceSha256 = '0a281a34bc4335f024b9bf0ac55ba341d7ae99f5b8918c692c669d7d0bed600e'
+def cloudstreamSanitizedJarTask = tasks.register('prepareCloudstreamRuntimeJar', Jar) {
+	archiveBaseName.set('cloudstream3-runtime')
+	archiveVersion.set('pre-release')
+	destinationDirectory.set(layout.buildDirectory.dir('generated/cloudstream'))
+	duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+	preserveFileTimestamps = false
+	reproducibleFileOrder = true
+
+	from({
+		def sourceJar = cloudstreamSourceJar.asFile
+		if (!sourceJar.exists()) {
+			throw new GradleException("Missing Cloudstream source jar: ${sourceJar.absolutePath}")
+		}
+		zipTree(sourceJar)
+	}) {
+		// library:jvmJar contains a no-op JVM resolver. Kototoro supplies the Android implementation.
+		exclude 'com/lagradost/cloudstream3/network/WebViewResolver*.class'
+		// The JVM context helper always returns null. Kototoro supplies the Android implementation.
+		exclude 'com/lagradost/api/ContextHelper_jvmKt.class'
+	}
+
+	doLast {
+		[
+			(cloudstreamSourceJar.asFile): cloudstreamSourceSha256,
+		].each { inputJar, expectedSha256 ->
+			def digest = java.security.MessageDigest.getInstance('SHA-256')
+			inputJar.withInputStream { input ->
+				byte[] buffer = new byte[8192]
+				for (int read = input.read(buffer); read != -1; read = input.read(buffer)) {
+					digest.update(buffer, 0, read)
+				}
+			}
+			def actualSha256 = digest.digest().encodeHex().toString()
+			if (actualSha256 != expectedSha256) {
+				throw new GradleException(
+					"Unexpected Cloudstream jar SHA-256 for ${inputJar.name}: ${actualSha256}; expected ${expectedSha256}",
+				)
+			}
+		}
+
+		def outputJar = archiveFile.get().asFile
+		def forbiddenEntries = []
+		ZipFile zipFile = new ZipFile(outputJar)
+		try {
+			zipFile.entries().each { entry ->
+				if (
+					entry.name.startsWith('coil3/') ||
+					entry.name.startsWith('androidx/') ||
+					entry.name.startsWith('kotlinx/coroutines/') ||
+					entry.name.startsWith('com/google/android/material/') ||
+					(
+						(entry.name ==~ /.*\/R(\$[^\/]+)?\.class$/ || entry.name.endsWith('/BuildConfig.class')) &&
+						!entry.name.startsWith('com/lagradost/cloudstream3/') &&
+						!entry.name.startsWith('com/lagradost/api/')
+					)
+				) {
+					forbiddenEntries << entry.name
+				}
+			}
+		} finally {
+			zipFile.close()
+		}
+		if (!forbiddenEntries.isEmpty()) {
+			throw new GradleException("Sanitized Cloudstream jar still contains forbidden entries: ${forbiddenEntries.take(5)}")
+		}
+		ZipFile verifiedZipFile = new ZipFile(outputJar)
+		try {
+			[
+				'com/lagradost/cloudstream3/plugins/BasePlugin.class',
+				'com/lagradost/cloudstream3/utils/ExtractorApi.class',
+				'com/lagradost/cloudstream3/utils/JsInterpreterKt.class',
+				// The official NewPipe-backed extractor; the host bundles NewPipeExtractor for it (#608).
+				'com/lagradost/cloudstream3/extractors/YoutubeExtractor.class',
+			].each { requiredEntry ->
+				if (verifiedZipFile.getEntry(requiredEntry) == null) {
+					throw new GradleException("Sanitized Cloudstream jar is missing ${requiredEntry}")
+				}
+			}
+		} finally {
+			verifiedZipFile.close()
+		}
+	}
+}
+
+def cloudstreamRuntimeJar = files(cloudstreamSanitizedJarTask.flatMap { it.archiveFile })
+
+/**
+ * T0.3 offline self-built fixture APKs (docs/architecture/tsundoku-extension-integration-plan,
+ * Phase 0): pack the compiled `eu.kanade.tachiyomi.*` host ABI into a plain jar so the
+ * fixtures/ modules can compile against it with `compileOnly` — no copied ABI sources, so
+ * the fixtures can never drift from the host (T2A.1 shipped the novel ABI; the debug variant's
+ * classes are exactly the ABI the host exposes via ChildFirstPathClassLoader delegation).
+ *
+ * R8/minification only runs for release/nightly; the debug `compileDebugKotlin` output is the
+ * faithful, unobfuscated ABI.
+ */
+def exportTachiyomiAbi = tasks.register('exportTachiyomiAbi', Jar) {
+	group = 'tsundoku fixtures'
+	description = 'Packages compiled eu.kanade.tachiyomi.* host ABI classes into build/libs/tachiyomi-abi.jar for fixture APK modules.'
+	archiveBaseName = 'tachiyomi-abi'
+	destinationDirectory = layout.buildDirectory.dir('libs')
+	duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+	preserveFileTimestamps = false
+	reproducibleFileOrder = true
+	dependsOn 'compileDebugKotlin'
+	from(layout.buildDirectory.dir('intermediates/built_in_kotlinc/debug/compileDebugKotlin/classes')) {
+		include 'eu/kanade/**'
+	}
+	doLast {
+		def jarFile = archiveFile.get().asFile
+		def zipFile = new ZipFile(jarFile)
+		try {
+			[
+				'eu/kanade/tachiyomi/source/Source.class',
+				'eu/kanade/tachiyomi/source/NovelSource.class',
+				'eu/kanade/tachiyomi/source/SourceFactory.class',
+				'eu/kanade/tachiyomi/source/SourceTracker.class',
+				'eu/kanade/tachiyomi/source/RateLimited.class',
+				'eu/kanade/tachiyomi/source/model/RefreshContext.class',
+				'eu/kanade/tachiyomi/source/model/Page.class',
+			].each { requiredEntry ->
+				if (zipFile.getEntry(requiredEntry) == null) {
+					throw new GradleException("Exported ABI jar ${jarFile.name} is missing ${requiredEntry}")
+				}
+			}
+		} finally {
+			zipFile.close()
+		}
+	}
+}
+
+// 配置SNAPSHOT版本的缓存策略
+configurations.all {
+	exclude group: 'org.jetbrains.kotlin', module: 'kotlin-android-extensions-runtime'
+	resolutionStrategy {
+		force 'org.jetbrains.kotlin:kotlin-metadata-jvm:2.4.0'
+		// SNAPSHOT版本缓存1小时，开发时可以改为0秒
+		cacheChangingModulesFor 1, 'hours'
+		// 或者完全禁用缓存：cacheChangingModulesFor 0, 'seconds'
+	}
+}
+
+dependencies {
+	implementation libs.androidx.profileinstaller
+	implementation project(':parser-api')
+	// Shared Room database (MangaDatabase, entities, DAOs, legacy migrations); packages unchanged.
+	implementation project(':core-db')
+	// Shared backup formats and the Mihon/Aniyomi protobuf decoding; packages unchanged.
+	implementation project(':core-backup')
+	// Shared identity and library-state merge/import rules.
+	implementation project(':core-domain')
+	implementation project(':core-library')
+	// Shared Google Drive HTTP protocol; Android supplies the Ktor OkHttp engine and authorization.
+	implementation project(':core-net')
+	implementation project(':core-cloudflare')
+	implementation project(':cloudstream-shared')
+	// Portable source protocol; the Android adapter reuses the existing repository factory.
+	implementation project(':core-source')
+	implementation project(':source-legado')
+	implementation project(':core-local')
+	// Reader semantics (scenes, geometry, planner contract) — pure JVM module extracted per
+	// improvement plan 2026-09 §8.2; app depends one-way on :reader-core (I1 compile boundary).
+	implementation project(':reader-core')
+	implementation project(':reader-novel')
+	implementation project(':core-ui')
+	// UMA/Usagi plugins are compiled against Tsuki. The host must provide this API at runtime.
+	add(tsukiRuntimeSource.name, libs.tsuki)
+	implementation tsukiRuntimeJar
+
+	def composeBom = platform(libs.androidx.compose.bom)
+	implementation composeBom
+	implementation libs.androidx.compose.ui
+	implementation libs.androidx.compose.ui.text.google.fonts
+	implementation libs.androidx.compose.material3
+	implementation libs.androidx.compose.material.icons.extended
+	implementation libs.androidx.glance.appwidget
+	implementation libs.androidx.navigation3.runtime
+	implementation libs.androidx.navigation3.ui
+	implementation libs.androidx.lifecycle.viewmodel.navigation3
+	implementation libs.androidx.hilt.navigation.compose
+	implementation libs.androidx.compose.ui.tooling.preview
+	debugImplementation libs.androidx.compose.ui.tooling
+	implementation libs.lifecycle.runtime.compose
+	implementation project(':backdrop')
+	implementation libs.kyant.shapes
+	implementation libs.reorderable
+
+	coreLibraryDesugaring libs.desugar.jdk.libs
+	implementation libs.kotlin.stdlib
+	implementation libs.kotlinx.coroutines.android
+	implementation libs.kotlinx.coroutines.guava
+
+	implementation libs.androidx.appcompat
+	implementation libs.androidx.core
+	implementation libs.androidx.activity
+	implementation libs.androidx.fragment
+	implementation libs.androidx.transition
+	implementation libs.androidx.collection
+	implementation libs.lifecycle.viewmodel
+	implementation libs.lifecycle.service
+	implementation libs.lifecycle.process
+	implementation libs.androidx.constraintlayout
+	implementation libs.androidx.documentfile
+	implementation libs.unifile
+	implementation libs.androidx.swiperefreshlayout
+	implementation libs.androidx.recyclerview
+	implementation libs.androidx.viewpager2
+	implementation libs.androidx.preference
+	implementation libs.androidx.biometric
+	implementation libs.material
+	implementation libs.androidx.lifecycle.common.java8
+	implementation libs.androidx.webkit
+
+	implementation libs.androidx.work.runtime
+	implementation libs.guava
+	implementation libs.gson
+	// TVBox spider settings commonly render login/cookie QR codes through the host ABI.
+	implementation libs.zxing.core
+	if (lanPairingExperimental) {
+		debugImplementation libs.camerax.camera2
+		debugImplementation libs.camerax.lifecycle
+		debugImplementation libs.camerax.view
+	}
+	if (lanSyncRelease) {
+		releaseImplementation libs.camerax.camera2
+		releaseImplementation libs.camerax.lifecycle
+		releaseImplementation libs.camerax.view
+		nightlyImplementation libs.camerax.camera2
+		nightlyImplementation libs.camerax.lifecycle
+		nightlyImplementation libs.camerax.view
+	}
+	implementation libs.google.play.services.auth
+
+	// Foldable/Window layout
+	implementation libs.androidx.window
+	implementation 'com.fasterxml.jackson.core:jackson-databind:2.15.2'
+	implementation 'com.fasterxml.jackson.module:jackson-module-kotlin:2.15.2'
+
+	implementation libs.androidx.room.runtime
+	implementation libs.androidx.room.ktx
+	implementation libs.androidx.room.paging
+	implementation libs.androidx.paging.runtime
+	implementation libs.androidx.paging.compose
+
+	implementation libs.okhttp
+	implementation libs.okhttp.tls
+	implementation libs.okhttp.brotli
+	implementation libs.okhttp.zstd
+	implementation libs.okhttp.dnsoverhttps
+	implementation libs.okio
+	implementation(libs.nicehttp) {
+		exclude group: 'org.json', module: 'json'
+	}
+	implementation libs.jsoup
+	implementation libs.ktor.http
+	implementation libs.ktor.client.okhttp
+	implementation libs.kotlinx.datetime
+	implementation libs.kotlinx.io.core
+	implementation libs.kotlinx.serialization.json
+	implementation libs.kotlinx.serialization.protobuf
+	implementation libs.kotlinx.serialization.json.okio
+	implementation libs.commons.compress
+	implementation libs.libarchive
+
+	// XPath and JSONPath support for rule engine
+	implementation libs.xsoup
+	implementation libs.jsonpath
+	
+	// Rhino JavaScript engine for Legado compatibility (NewPipeExtractor runs YouTube's player JS on it too)
+	implementation libs.rhino
+	// Cloudstream's YouTube extractor and YouTube plugins resolve streams with NewPipeExtractor, as in the official app
+	implementation(libs.newpipe.extractor) {
+		// The javax.script adapter: Android has no javax.script, and NewPipe calls Rhino directly.
+		exclude group: 'org.mozilla', module: 'rhino-engine'
+	}
+	// QuickJS library (Android packaged)
+	implementation libs.quickjsKt
+
+	implementation libs.adapterdelegates
+	implementation libs.adapterdelegates.viewbinding
+
+	implementation libs.hilt.android
+	ksp libs.hilt.compiler
+	implementation libs.androidx.hilt.work
+	ksp libs.androidx.hilt.compiler
+
+	implementation libs.coil.core
+	implementation libs.coil.compose
+	implementation libs.coil.network
+	implementation libs.coil.gif
+	implementation libs.coil.svg
+	implementation libs.avif.decoder
+	implementation(libs.mihon.image.decoder) {
+		exclude group: 'org.jetbrains.kotlin'
+	}
+	implementation libs.androidx.exifinterface
+	implementation libs.telephoto.subsampling
+	implementation libs.telephoto.zoomable.image.coil3
+	implementation libs.disk.lru.cache
+	implementation(libs.usagi.rpc) {
+		exclude group: 'org.json', module: 'json'
+	}
+	implementation libs.ucrop
+
+	// EPUB support for Novelia Wenku
+	implementation libs.epublib
+
+	// Media3 for video playback
+	implementation libs.androidx.media3.exoplayer
+	implementation libs.androidx.media3.ui
+	implementation libs.androidx.media3.exoplayer.hls
+	implementation libs.androidx.media3.exoplayer.dash
+	implementation libs.androidx.media3.datasource.okhttp
+	implementation libs.nextlib.media3ext
+	implementation libs.androidx.media3.effect
+	implementation libs.libass.media
+	implementation libs.bytedance.danmaku.render.engine
+	implementation libs.nanohttpd
+	implementation libs.mlkit.text.recognition
+	implementation libs.mlkit.text.recognition.japanese
+	implementation libs.mlkit.text.recognition.chinese
+	implementation libs.mlkit.text.recognition.korean
+	implementation libs.mlkit.translate
+	implementation libs.mlkit.language.id
+	implementation libs.onnxruntime.android
+	implementation libs.opencv.android
+	implementation libs.djl.tokenizers
+	// Native-only AAR repackaged from DJL's official prebuilt libdjl_tokenizer.so
+	// (publish.djl.ai/tokenizers/0.21.0/jnilib/0.38.0) — 0.38.0 is the first release
+	// whose Android binaries align ELF segments to 16 KB pages.
+	implementation files('libs/tokenizer-native-0.38.0.aar')
+	implementation cloudstreamRuntimeJar
+	implementation files('libs/jlibtorrent-2.0.12.9.jar')
+	runtimeOnly files('libs/jlibtorrent-android-arm-2.0.12.9.jar')
+	runtimeOnly files('libs/jlibtorrent-android-arm64-2.0.12.9.jar')
+	runtimeOnly files('libs/jlibtorrent-android-x86-2.0.12.9.jar')
+	runtimeOnly files('libs/jlibtorrent-android-x86_64-2.0.12.9.jar')
+	implementation libs.cryptography.core
+	implementation libs.cryptography.provider.optimal
+	implementation libs.djl.sentencepiece
+
+	implementation libs.acra.dialog
+
+	implementation libs.conscrypt.android
+	implementation libs.hidden.api.bypass
+	
+	// Mihon / Aniyomi extension compatibility
+	implementation libs.injekt.core
+	implementation libs.rxjava
+	implementation libs.rxjava2
+	implementation libs.rxjava3
+	implementation files('libs/fuzzywuzzy-1.4.0.jar')
+
+	// IReader extension compatibility
+	implementation libs.ireader.source.api
+
+	debugImplementation libs.leakcanary.android
+	nightlyImplementation libs.leakcanary.android
+	debugImplementation libs.workinspector
+
+	testImplementation libs.junit
+	testImplementation libs.json
+	testImplementation libs.kotlinx.coroutines.test
+	testImplementation libs.kotest.property
+	testImplementation libs.kotest.runner.junit5
+	testImplementation libs.kotest.assertions.core
+	testImplementation libs.mockk
+	testImplementation libs.okhttp.mockwebserver
+	testImplementation libs.androidx.paging.testing
+
+	androidTestImplementation libs.androidx.runner
+	androidTestImplementation libs.androidx.rules
+	androidTestImplementation libs.androidx.test.core
+	androidTestImplementation libs.androidx.junit
+
+	androidTestImplementation libs.kotlinx.coroutines.test
+
+	androidTestImplementation libs.androidx.room.testing
+	androidTestImplementation libs.moshi.kotlin
+
+	androidTestImplementation libs.hilt.android.testing
+	
+	androidTestImplementation libs.kotest.property
+	androidTestImplementation libs.kotest.runner.junit5
+	androidTestImplementation libs.kotest.assertions.core
+	
+	kspAndroidTest libs.hilt.android.compiler
+}
+
+// Tasks for CI/CD to get version info
+tasks.register('printVersionName') {
+	def versionName = android.defaultConfig.versionName
+	doLast {
+		println versionName
+	}
+}
+
+tasks.register('printVersionCode') {
+	def versionCode = android.defaultConfig.versionCode
+	doLast {
+		println versionCode
+	}
+}
+
+
+@CacheableTask
+abstract class GenerateAndroidUiStringIdsTask extends DefaultTask {
+	@InputFiles
+	@PathSensitive(PathSensitivity.RELATIVE)
+	abstract ConfigurableFileCollection getUiSources()
+
+	@InputFiles
+	@PathSensitive(PathSensitivity.RELATIVE)
+	abstract ConfigurableFileCollection getResourceCatalogs()
+
+	@InputFile
+	@PathSensitive(PathSensitivity.RELATIVE)
+	abstract RegularFileProperty getContentTypesFile()
+
+	@OutputDirectory
+	abstract DirectoryProperty getOutputDir()
+
+	static List<String> extractFirstArgs(String text, java.util.regex.Pattern callPattern) {
+		def args = []
+		def matcher = callPattern.matcher(text)
+		while (matcher.find()) {
+			int i = matcher.end()
+			int start = i
+			int depth = 1
+			boolean inStr = false
+			boolean esc = false
+			Integer firstEnd = null
+			while (i < text.length() && depth > 0) {
+				char ch = text.charAt(i)
+				if (inStr) {
+					if (esc) esc = false
+					else if (ch == (char) '\\') esc = true
+					else if (ch == (char) '"') inStr = false
+				} else {
+					if (ch == (char) '"') inStr = true
+					else if (ch == (char) '(') depth++
+					else if (ch == (char) ')') {
+						depth--
+						if (depth == 0 && firstEnd == null) firstEnd = i
+					} else if (ch == (char) ',' && depth == 1 && firstEnd == null) {
+						firstEnd = i
+					}
+				}
+				i++
+			}
+			if (firstEnd != null) args << text.substring(start, firstEnd)
+		}
+		return args
+	}
+
+	@TaskAction
+	void generate() {
+		def declaredStrings = new HashSet<String>()
+		def declaredArrays = new HashSet<String>()
+		resourceCatalogs.files.findAll { it.isFile() }.each { file ->
+			def root = new groovy.xml.XmlParser(false, false).parse(file)
+			root.children().each { node ->
+				def name = node.attribute('name')
+				if (!name) return
+				if (node.name() == 'string' || (node.name() == 'item' && node.attribute('type') == 'string')) {
+					declaredStrings << name.toString()
+				} else if (node.name() in ['string-array', 'array']) {
+					declaredArrays << name.toString()
+				}
+			}
+		}
+		def strCall = ~/\b(?:uiString|strings\.string|strings\.format)\s*\(/
+		def arrCall = ~/\b(?:uiStringArray|strings\.array)\s*\(/
+		def keyHelper = ~/(?s)(?:fun\s+\w*(?:LabelKey|TitleKey|StringKey)\s*\([^)]*\)\s*:\s*String\s*=\s*when\s*\([^)]*\)\s*\{([^}]*)\})|(?:enum\s+class\s+\w+\s*\([^)]*\btitleKey\s*:\s*String[^)]*\)\s*\{([^}]*)\})/
+		def lit = ~/"([a-z][a-z0-9_]*)"/
+		def stringKeys = new TreeSet<String>()
+		def arrayKeys = new TreeSet<String>()
+		// Resource names spelled as literals anywhere in a shared-text file, checked against stringKeys below.
+		def keyLiterals = new TreeMap<String, String>()
+		uiSources.files.findAll { it.isFile() }.each { file ->
+			def text = file.getText('UTF-8')
+			if (!text.contains('core.ui.text')) return
+			lit.matcher(text).each { m ->
+				def name = m[1].toString()
+				if (name.contains('_') && name in declaredStrings) keyLiterals.putIfAbsent(name, file.name)
+			}
+			GenerateAndroidUiStringIdsTask.extractFirstArgs(text, strCall).each { arg ->
+				lit.matcher(arg).each { m -> if (m[1] in declaredStrings) stringKeys << m[1].toString() }
+			}
+			GenerateAndroidUiStringIdsTask.extractFirstArgs(text, arrCall).each { arg ->
+				lit.matcher(arg).each { m -> if (m[1] in declaredArrays) arrayKeys << m[1].toString() }
+			}
+			keyHelper.matcher(text).each { hm ->
+				def body = (hm[1] ?: hm[2] ?: '').toString()
+				lit.matcher(body).each { m -> if (m[1] in declaredStrings) stringKeys << m[1].toString() }
+			}
+		}
+		boolean inEnum = false
+		contentTypesFile.get().asFile.eachLine('UTF-8') { line ->
+			if (line.contains('enum class ContentType')) inEnum = true
+			else if (inEnum) {
+				def entry = line =~ /^\s*([A-Z][A-Z_]+)\s*[,(]/
+				if (entry.find()) {
+					def key = 'content_type_' + entry.group(1).toLowerCase(Locale.ROOT)
+					if (key in declaredStrings) stringKeys << key
+				}
+			}
+		}
+		// A key the patterns above did not recognise (say, returned from a helper with another name) is dropped by
+		// release resource shrinking and shows as its raw name, so it fails here instead of in a release build.
+		def unrecognised = keyLiterals.findAll { name, file -> !(name in stringKeys) }
+		if (!unrecognised.isEmpty()) {
+			throw new GradleException("Shared UI string keys the generator does not see as lookups:\n  " +
+				unrecognised.collect { name, file -> "${file}: ${name}" }.join('\n  ') +
+				"\nPass the literal to uiString(...) directly, or return it from a `fun …LabelKey(x): String = " +
+				"when (x) { … }` helper.")
+		}
+		def strBranches = stringKeys.collect { '        "' + it + '" -> R.string.' + it }.join('\n')
+		def arrBranches = arrayKeys.collect { '        "' + it + '" -> R.array.' + it }.join('\n')
+		def target = outputDir.get().file('org/skepsun/kototoro/core/ui/text/AndroidUiStringIds.kt').asFile
+		target.parentFile.mkdirs()
+		target.setText("""// Generated by GenerateAndroidUiStringIdsTask. Do not edit.
+package org.skepsun.kototoro.core.ui.text
+
+import org.skepsun.kototoro.R
+
+/** Direct resource IDs for shared UI string lookups so R8 resource shrinking retains them. */
+internal object AndroidUiStringIds {
+    fun stringId(name: String): Int = when (name) {
+${strBranches ? strBranches + '\n' : ''}        else -> 0
+    }
+
+    fun arrayId(name: String): Int = when (name) {
+${arrBranches ? arrBranches + '\n' : ''}        else -> 0
+    }
+}
+""", 'UTF-8')
+	}
+}

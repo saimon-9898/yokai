@@ -1,0 +1,12 @@
+{
+    "openjdkRevision": "ad8bb1b065bf230d193a1dfd0ebd39a8b1fedf53",
+    "downloads": {
+        "mobile.tar.gz": ["https://codeload.github.com/openjdk/mobile/tar.gz/ad8bb1b065bf230d193a1dfd0ebd39a8b1fedf53", "60077ba3cdc9f9ce6931488b6b1b4cdb15a904a9583512c4bfb3906090b81164"],
+        "linker-jdk.tar.gz": ["https://github.com/adoptium/temurin26-binaries/releases/download/jdk-26%2B35/OpenJDK26U-jdk_aarch64_mac_hotspot_26_35.tar.gz", "596ba026474808b75e934aa8c32cf9b340fafc455d06f366ede4f2932f206eb1"],
+        "libffi.zip": ["https://github.com/openjdk-mobile/ios-tools/releases/download/libffi-build/libffi-ios-sim.zip", "701b522e3eff0263f18d4a9e487f0a7ac30050fb2af20e86b6849daa14f5781f"],
+        "libffi-device.zip": ["https://github.com/openjdk-mobile/ios-tools/releases/download/libffi-build/libffi-ios.zip", "4f39fd1d53fbd69d1bdbd915413077d130daa3f6792d1b3a03a690a9cbd4dea3"],
+        "autoconf.tar.xz": ["https://ftp.gnu.org/gnu/autoconf/autoconf-2.72.tar.xz", "ba885c1319578d6c94d46e9b0dceb4014caafe2490e437a0dbca3f270a223f5a"],
+        "m4.tar.xz": ["https://ftp.gnu.org/gnu/m4/m4-1.4.20.tar.xz", "e236ea3a1ccf5f6c270b1c4bb60726f371fa49459a8eaaebc90b216b328daf2b"],
+        "runtime.ipa": ["https://github.com/az4521/TachiyomiAzIOS/releases/download/v8.9.1/TachiyomiAZ-iOS-v8-9-1.ipa", "5a3b921427133bdbd9440b33d77d1ee9ab93a4d5538de0006d1315e005df4109"]
+    }
+}

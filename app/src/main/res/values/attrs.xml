@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+	<attr name="expandCollapseIndicator" format="reference" />
+
+	<declare-styleable name="FaviconFallbackDrawable">
+		<attr name="backgroundColor" />
+		<attr name="strokeColor" />
+		<attr name="strokeWidth" />
+		<attr name="cornerSize" />
+		<attr name="drawableSize" />
+		<attr name="centerText" format="boolean" />
+	</declare-styleable>
+
+</resources>

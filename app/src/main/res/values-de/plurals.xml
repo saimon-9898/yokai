@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="items">
+        <item quantity="one">%1$d Element</item>
+        <item quantity="other">%1$d Elemente</item>
+    </plurals>
+    <plurals name="new_chapters">
+        <item quantity="one">%1$d neues Kapitel</item>
+        <item quantity="other">%1$d neue Kapitel</item>
+    </plurals>
+    <plurals name="chapters">
+        <item quantity="one">%1$d Kapitel</item>
+        <item quantity="other">%1$d Kapitel</item>
+    </plurals>
+    <plurals name="minutes_ago">
+        <item quantity="one">Vor %1$d Minute</item>
+        <item quantity="other">Vor %1$d Minuten</item>
+    </plurals>
+    <plurals name="hours_ago">
+        <item quantity="one">Vor %1$d Stunde</item>
+        <item quantity="other">Vor %1$d Stunden</item>
+    </plurals>
+    <plurals name="days_ago">
+        <item quantity="one">Vor %1$d Tag</item>
+        <item quantity="other">Vor %1$d Tagen</item>
+    </plurals>
+    <plurals name="months_ago">
+        <item quantity="one">Vor %1$d Monat</item>
+        <item quantity="other">Vor %1$d Monaten</item>
+    </plurals>
+    <plurals name="minutes">
+        <item quantity="one">%1$d Minute</item>
+        <item quantity="other">%1$d Minuten</item>
+    </plurals>
+    <plurals name="hours">
+        <item quantity="one">%1$d Stunde</item>
+        <item quantity="other">%1$d Stunden</item>
+    </plurals>
+    <plurals name="feed_timeline_updates">
+        <item quantity="one">%1$d Aktualisierung</item>
+        <item quantity="other">%1$d Aktualisierungen</item>
+    </plurals>
+    <plurals name="history_grouped_sources">
+        <item quantity="one">%1$d Quelle</item>
+        <item quantity="other">%1$d Quellen</item>
+    </plurals>
+    <plurals name="home_enabled_sources">
+        <item quantity="one">%1$d aktivierte Quelle</item>
+        <item quantity="other">%1$d aktivierte Quellen</item>
+    </plurals>
+    <plurals name="home_updates_new_chapters">
+        <item quantity="one">%1$d neues Kapitel</item>
+        <item quantity="other">%1$d neue Kapitel</item>
+    </plurals>
+    <plurals name="old_chapters_in_total">
+        <item quantity="one">%1$d altes Kapitel insgesamt</item>
+        <item quantity="other">%1$d alte Kapitel insgesamt</item>
+    </plurals>
+    <plurals name="tracker_failed_in_a_row">
+        <item quantity="one">%1$d Mal in Folge fehlgeschlagen</item>
+        <item quantity="other">%1$d Mal in Folge fehlgeschlagen</item>
+    </plurals>
+    <plurals name="tracker_failing_titles_summary">
+        <item quantity="one">%1$d Titel ist bei %2$d oder mehr Prüfungen in Folge fehlgeschlagen</item>
+        <item quantity="other">%1$d Titel sind bei %2$d oder mehr Prüfungen in Folge fehlgeschlagen</item>
+    </plurals>
+    <plurals name="external_import_result_duplicates">
+        <item quantity="one">Mit diesem Import kam %1$d mögliche doppelte Gruppe herein.</item>
+        <item quantity="other">Mit diesem Import kamen %1$d mögliche doppelte Gruppen herein.</item>
+    </plurals>
+    <plurals name="favourites_folder_works">
+        <item quantity="one">%1$d Werk</item>
+        <item quantity="other">%1$d Werke</item>
+    </plurals>
+    <plurals name="search_failure_count">
+        <item quantity="one">%d fehlgeschlagen</item>
+        <item quantity="other">%d fehlgeschlagen</item>
+    </plurals>
+    <plurals name="search_result_count">
+        <item quantity="one">%d Ergebnis</item>
+        <item quantity="other">%d Ergebnisse</item>
+    </plurals>
+    <plurals name="search_result_count_so_far">
+        <item quantity="one">%d Ergebnis bisher</item>
+        <item quantity="other">%d Ergebnisse bisher</item>
+    </plurals>
+    <plurals name="search_retrying_sources">
+        <item quantity="one">Erneuter Versuch: %d Quelle…</item>
+        <item quantity="other">Erneuter Versuch: %d Quellen…</item>
+    </plurals>
+    <plurals name="search_source_progress">
+        <item quantity="one">%1$d/%2$d Quelle</item>
+        <item quantity="other">%1$d/%2$d Quellen</item>
+    </plurals>
+    <plurals name="search_sources_searched">
+        <item quantity="one">%d Quelle durchsucht</item>
+        <item quantity="other">%d Quellen durchsucht</item>
+    </plurals>
+</resources>

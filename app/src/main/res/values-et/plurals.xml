@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="minutes_ago">
+        <item quantity="one">%1$d minut tagasi</item>
+        <item quantity="other">%1$d minutit tagasi</item>
+    </plurals>
+    <plurals name="items">
+        <item quantity="one">%1$d asi</item>
+        <item quantity="other">%1$d asja</item>
+    </plurals>
+    <plurals name="chapters">
+        <item quantity="one">%1$d peatükk</item>
+        <item quantity="other">%1$d peatükki</item>
+    </plurals>
+    <plurals name="new_chapters">
+        <item quantity="one">%1$d uus peatükk</item>
+        <item quantity="other">%1$d uut peatükki</item>
+    </plurals>
+    <plurals name="months_ago">
+        <item quantity="one">%1$d kuu tagasi</item>
+        <item quantity="other">%1$d kuud tagasi</item>
+    </plurals>
+    <plurals name="days_ago">
+        <item quantity="one">%1$d päev tagasi</item>
+        <item quantity="other">%1$d päeva tagasi</item>
+    </plurals>
+    <plurals name="hours_ago">
+        <item quantity="one">%1$d tund tagasi</item>
+        <item quantity="other">%1$d tundi tagasi</item>
+    </plurals>
+    <plurals name="minutes">
+        <item quantity="one">%1$d minut</item>
+        <item quantity="other">%1$d minutit</item>
+    </plurals>
+    <plurals name="hours">
+        <item quantity="one">%1$d tund</item>
+        <item quantity="other">%1$d tundi</item>
+    </plurals>
+    <plurals name="feed_timeline_updates">
+        <item quantity="one">%1$d värskendus</item>
+        <item quantity="other">%1$d värskendust</item>
+    </plurals>
+    <plurals name="history_grouped_sources">
+        <item quantity="one">%1$d allikas</item>
+        <item quantity="other">%1$d allikat</item>
+    </plurals>
+    <plurals name="home_enabled_sources">
+        <item quantity="one">%1$d lubatud allikas</item>
+        <item quantity="other">%1$d lubatud allikat</item>
+    </plurals>
+    <plurals name="home_updates_new_chapters">
+        <item quantity="one">%1$d uus peatükk</item>
+        <item quantity="other">%1$d uut peatükki</item>
+    </plurals>
+    <plurals name="old_chapters_in_total">
+        <item quantity="one">Kokku %1$d vana peatükk</item>
+        <item quantity="other">Kokku %1$d vana peatükki</item>
+    </plurals>
+    <plurals name="tracker_failed_in_a_row">
+        <item quantity="one">Ebaõnnestus %1$d kord järjest</item>
+        <item quantity="other">Ebaõnnestus %1$d korda järjest</item>
+    </plurals>
+    <plurals name="tracker_failing_titles_summary">
+        <item quantity="one">%1$d pealkiri ebaõnnestus järjest %2$d või enamal kontrollil</item>
+        <item quantity="other">%1$d pealkirja ebaõnnestus järjest %2$d või enamal kontrollil</item>
+    </plurals>
+    <plurals name="external_import_result_duplicates">
+        <item quantity="one">%1$d võimalik duplikaadirühm saabus selle importiga.</item>
+        <item quantity="other">%1$d võimalikku duplikaadirühma saabus selle importiga.</item>
+    </plurals>
+    <plurals name="favourites_folder_works">
+        <item quantity="one">%1$d teos</item>
+        <item quantity="other">%1$d teost</item>
+    </plurals>
+    <plurals name="search_failure_count">
+        <item quantity="one">%d nurjunud</item>
+        <item quantity="other">%d nurjunud</item>
+    </plurals>
+    <plurals name="search_result_count">
+        <item quantity="one">%d tulemus</item>
+        <item quantity="other">%d tulemust</item>
+    </plurals>
+    <plurals name="search_result_count_so_far">
+        <item quantity="one">Seni %d tulemus</item>
+        <item quantity="other">Seni %d tulemust</item>
+    </plurals>
+    <plurals name="search_retrying_sources">
+        <item quantity="one">Proovin uuesti: %d allikas…</item>
+        <item quantity="other">Proovin uuesti: %d allikat…</item>
+    </plurals>
+    <plurals name="search_source_progress">
+        <item quantity="one">%1$d/%2$d allikas</item>
+        <item quantity="other">%1$d/%2$d allikat</item>
+    </plurals>
+    <plurals name="search_sources_searched">
+        <item quantity="one">%d allikas otsitud</item>
+        <item quantity="other">%d allikat otsitud</item>
+    </plurals>
+</resources>
