@@ -509,20 +509,22 @@ class AiTools @Inject constructor(
                 StorageContentKind.NOVEL -> settings.hasNovelStorageConfigured
                 StorageContentKind.VIDEO -> settings.hasVideoStorageConfigured
             }
+            val folderNames = roots.map { root ->
+                storageManager.getDirectoryDisplayName(root, isFullPath = false)
+            }
             return buildJsonObject {
                 put("kind", label)
                 put("configured", configured)
-                putJsonArray("folders") {
-                    roots.forEach { root ->
-                        add(storageManager.getDirectoryDisplayName(root, isFullPath = false))
-                    }
-                }
+                putJsonArray("folders") { folderNames.forEach { add(it) } }
             }
         }
+        val manga = describe(StorageContentKind.MANGA, "manga")
+        val novel = describe(StorageContentKind.NOVEL, "novel")
+        val video = describe(StorageContentKind.VIDEO, "video")
         return buildJsonObject {
-            put("manga", describe(StorageContentKind.MANGA, "manga"))
-            put("novel", describe(StorageContentKind.NOVEL, "novel"))
-            put("video", describe(StorageContentKind.VIDEO, "video"))
+            put("manga", manga)
+            put("novel", novel)
+            put("video", video)
         }.toString()
     }
 }
