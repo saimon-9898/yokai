@@ -629,6 +629,19 @@ class AppRouter(
         openVideoContent(manga, null, state, positionMs)
     }
 
+    /** Opens the single-video page (cover/title/play/download) instead of launching the player directly. */
+    fun openVideoPage(manga: Content, chapterId: Long? = null, anchor: View? = null) {
+        val ctx = contextOrNull() ?: return
+        val intent = Intent(ctx, org.skepsun.kototoro.video.ui.VideoPageActivity::class.java)
+            .putExtra(KEY_MANGA, ParcelableContent(manga, withChapters = true))
+            .putExtra(KEY_ID, manga.id)
+        chapterId?.let { intent.putExtra(ReaderIntent.EXTRA_STATE, ReaderState(it, 0, 0)) }
+        startActivity(
+            prepareImmersiveIntent(intent),
+            anchor?.let { scaleUpActivityOptionsOf(it) },
+        )
+    }
+
     fun openAppUpdate() = startActivity(AppUpdateActivity::class.java)
 
 

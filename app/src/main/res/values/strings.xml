@@ -485,6 +485,14 @@
     <string name="welcome_glass_preset_summary">Pick the glass finish preset for the iOS style. Refraction is the default and can be fine-tuned later in Appearance settings.</string>
     <string name="home_quick_action_wizard">Wizard</string>
     <string name="home_quick_action_ai_agent">AI Agent</string>
+    <string name="video_page_title">Video</string>
+    <string name="video_page_play">Play</string>
+    <string name="video_page_resume">Resume</string>
+    <string name="video_page_resume_at">Resume at %1$d%%</string>
+    <string name="video_page_download">Download</string>
+    <string name="video_page_download_started">Download started</string>
+    <string name="video_page_download_failed">Download failed to start</string>
+    <string name="video_page_open_series">View series details</string>
     <string name="ai_agent">AI Agent</string>
     <string name="ai_agent_settings">AI agent settings</string>
     <string name="ai_backend_opencode">OpenCode server</string>

@@ -39,6 +39,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.google.android.material.snackbar.Snackbar
 import org.skepsun.kototoro.R
 import org.skepsun.kototoro.core.model.getContentType
+import org.skepsun.kototoro.core.model.looksLikeLocalVideoContent
 import org.skepsun.kototoro.core.model.isLocal
 import org.skepsun.kototoro.core.nav.AppRouter
 import org.skepsun.kototoro.core.nav.ReaderIntent
@@ -436,12 +437,20 @@ fun ChaptersScreenRoot(
                 }
                 val targetState = org.skepsun.kototoro.reader.ui.ReaderState(item.chapter.id, 0, 0)
                 (viewModel as? DetailsViewModel)?.recordDetailsJump(targetState, "detail_chapter")
-                router.openReader(
-                    ReaderIntent.Builder(context)
-                        .manga(manga)
-                        .state(targetState)
-                        .build()
-                )
+                val type = manga.source.getContentType()
+                if (manga.looksLikeLocalVideoContent() ||
+                    type == ContentType.VIDEO || type == ContentType.HENTAI_VIDEO
+                ) {
+                    // Video chapters open their video page first; playback starts from there.
+                    router.openVideoPage(manga, item.chapter.id)
+                } else {
+                    router.openReader(
+                        ReaderIntent.Builder(context)
+                            .manga(manga)
+                            .state(targetState)
+                            .build()
+                    )
+                }
             }
         },
         onItemLongClick = { item ->

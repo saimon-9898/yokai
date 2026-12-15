@@ -315,6 +315,9 @@
 			android:label="@string/downloads"
 			android:launchMode="singleTop" />
 		<activity
+			android:name="org.skepsun.kototoro.video.ui.VideoPageActivity"
+			android:label="@string/video_page_title" />
+		<activity
 			android:name="org.skepsun.kototoro.aiagent.ui.AiAssistantActivity"
 			android:label="@string/ai_agent"
 			android:launchMode="singleTop"
