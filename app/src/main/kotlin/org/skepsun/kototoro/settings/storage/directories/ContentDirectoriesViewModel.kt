@@ -95,9 +95,19 @@ class ContentDirectoriesViewModel @Inject constructor(
         loadingJob = launchLoadingJob(Dispatchers.Default) {
             try {
                 prevJob?.cancelAndJoin()
-                mangaItems.value = loadItems(StorageContentKind.MANGA)
-                novelItems.value = loadItems(StorageContentKind.NOVEL)
-                videoItems.value = loadItems(StorageContentKind.VIDEO)
+                // Emit rows first with placeholder sizes: walking a whole SAF tree to compute
+                // sizes blocks the list for minutes on large libraries and restarts from zero
+                // on every visit. Sizes are filled in afterwards, kind by kind.
+                val manga = loadItems(StorageContentKind.MANGA, withSize = false)
+                val novel = loadItems(StorageContentKind.NOVEL, withSize = false)
+                val video = loadItems(StorageContentKind.VIDEO, withSize = false)
+                mangaItems.value = manga
+                novelItems.value = novel
+                videoItems.value = video
+                _isInitialLoading.value = false
+                mangaItems.value = withComputedSizes(manga)
+                novelItems.value = withComputedSizes(novel)
+                videoItems.value = withComputedSizes(video)
             } finally {
                 _isInitialLoading.value = false
             }
@@ -107,6 +117,7 @@ class ContentDirectoriesViewModel @Inject constructor(
     private suspend fun LocalStorageRoot.toDirectoryModelSafe(
         downloadRoot: LocalStorageRoot?,
         isAppPrivate: Boolean,
+        withSize: Boolean,
     ): DirectoryConfigModel? = try {
         DirectoryConfigModel(
             title = storageManager.getDirectoryDisplayName(this, isFullPath = false),
@@ -114,14 +125,14 @@ class ContentDirectoriesViewModel @Inject constructor(
             isDefault = this == downloadRoot,
             isAccessible = isReadable() && isWriteable(),
             isAppPrivate = isAppPrivate,
-            size = computeSize(),
+            size = if (withSize) computeSize() else 0L,
             available = storageManager.computeAvailableSize(this),
         )
     } catch (_: Exception) {
         null
     }
 
-    private suspend fun loadItems(kind: StorageContentKind): List<DirectoryConfigModel> {
+    private suspend fun loadItems(kind: StorageContentKind, withSize: Boolean): List<DirectoryConfigModel> {
         val downloadRoot = when (kind) {
             StorageContentKind.MANGA -> storageManager.getDefaultWriteableRoot()
             StorageContentKind.NOVEL -> storageManager.getDefaultNovelWriteableRoot()
@@ -131,9 +142,15 @@ class ContentDirectoriesViewModel @Inject constructor(
             root.toDirectoryModelSafe(
                 downloadRoot = downloadRoot,
                 isAppPrivate = root.rawFile?.absolutePath?.contains(context.packageName) == true,
+                withSize = withSize,
             )
         }
     }
+
+    private fun withComputedSizes(items: List<DirectoryConfigModel>): List<DirectoryConfigModel> =
+        items.map { item ->
+            runCatching { item.copy(size = item.root.computeSize()) }.getOrDefault(item)
+        }
 
     private fun LocalStorageRoot.computeSize(): Long {
         return file.computeTreeSize()

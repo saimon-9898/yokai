@@ -624,10 +624,16 @@ class LocalContentParser {
             }
         }
 
-        val index = file.findFile(ENTRY_NAME_INDEX)
-            ?.openInputStream()
-            ?.bufferedReader()
-            ?.use { ContentIndex(it.readText()) }
+        // A foreign index.json (e.g. exported by Hentoid or another reader) is not our
+        // ContentIndex format: ignore it and build our own index from the folder contents
+        // instead of failing the whole work.
+        val parsedIndex = file.findFile(ENTRY_NAME_INDEX)
+            ?.let { indexFile ->
+                runCatching {
+                    indexFile.openInputStream().bufferedReader().use { ContentIndex(it.readText()) }
+                }.getOrNull()
+            }
+        val index = parsedIndex?.takeIf { it.getContentInfo() != null }
             ?: createUniFileIndex(file, withDetails)
         val info = checkNotNull(index.getContentInfo()) { "Invalid $ENTRY_NAME_INDEX in ${file.uri}" }
         val localSource = when (info.source?.contentType) {

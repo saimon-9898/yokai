@@ -1,6 +1,7 @@
 package org.skepsun.kototoro.local.data
 
 import android.net.Uri
+import android.provider.DocumentsContract
 import androidx.core.net.toFile
 import androidx.core.net.toUri
 import com.github.tvbox.osc.base.App
@@ -438,7 +439,8 @@ class LocalMangaRepository @Inject constructor(
         onLinkedVideoDirectory: (suspend (LocalContent) -> Unit)? = null,
     ): List<UniFile> = withContext(Dispatchers.IO) {
         val linkedVideoDirs = storageManager.linkedVideoDirectoryUris
-        storageManager.getAllReadableRoots().flatMap { root ->
+        val roots = storageManager.getAllReadableRoots()
+        roots.flatMap { root ->
             val children = root.file.listFiles().orEmpty().asIterable()
             val episodes = if (root.uri in linkedVideoDirs) children.linkedVideoEpisodes() else emptyList()
             val episodeUris = episodes.mapToSet { (_, episode) -> episode.uri }
@@ -452,7 +454,12 @@ class LocalMangaRepository @Inject constructor(
                 child.uri in episodeUris ||
                     child.name?.endsWith(BACKUP_SUFFIX, ignoreCase = true) == true ||
                     child.name?.startsWith(LocalImportSupport.IMPORT_STAGING_PREFIX) == true ||
-                    child.isDirectory && child.findFile(FILENAME_SKIP) != null
+                    child.isDirectory && child.findFile(FILENAME_SKIP) != null ||
+                    // Nested configured roots (e.g. both Yokai and Yokai/downloads): the child
+                    // that contains another root is scanned through that root per-work, so
+                    // skip it here instead of parsing it as one giant work and walking the
+                    // whole subtree twice.
+                    roots.any { other -> other != root && child.isAncestorOf(other.uri) }
             }
         }
     }
@@ -484,6 +491,20 @@ class LocalMangaRepository @Inject constructor(
             }
             .toCollection(ArrayList())
     }
+
+    private fun UniFile.isAncestorOf(otherUri: Uri): Boolean {
+        val parentId = documentIdOf(uri) ?: return false
+        val otherId = documentIdOf(otherUri) ?: return false
+        return otherId == parentId || otherId.startsWith("$parentId/")
+    }
+
+    private fun documentIdOf(uri: Uri): String? = runCatching {
+        if (DocumentsContract.isTreeUri(uri)) {
+            DocumentsContract.getTreeDocumentId(uri)
+        } else {
+            DocumentsContract.getDocumentId(uri)
+        }
+    }.getOrNull()
 
     private fun Iterable<UniFile>.linkedVideoEpisodes(): List<Pair<String, UniFile>> = mapNotNull { child ->
         val name = child.name?.takeUnless { it.startsWith('.') } ?: return@mapNotNull null
