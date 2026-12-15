@@ -262,7 +262,7 @@ private fun SwipePreviewThumbnail(
                         }
                         launchPreview(startFraction)
                     },
-                    onDrag = { change, dragAmount ->
+                    onHorizontalDrag = { change, dragAmount ->
                         change.consume()
                         accumulatedX += dragAmount
                         val fraction = if (size.width > 0) {
