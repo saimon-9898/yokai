@@ -104,7 +104,7 @@ class AiAssistantViewModel @Inject constructor(
         }
     }
 
-    fun setMcpEnabled(enabled: Boolean) {
+    fun toggleMcpEnabled(enabled: Boolean) {
         mcpPortText.toIntOrNull()?.let { settings.aiMcpPort = it }
         mcpEnabled = enabled
         settings.aiMcpEnabled = enabled

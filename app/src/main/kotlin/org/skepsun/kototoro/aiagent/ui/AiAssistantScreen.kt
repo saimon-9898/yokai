@@ -302,7 +302,7 @@ private fun AiAgentSettingsDialog(
                         style = MaterialTheme.typography.bodySmall,
                         fontFamily = FontFamily.Monospace,
                     )
-                    Switch(checked = viewModel.mcpEnabled, onCheckedChange = viewModel::setMcpEnabled)
+                    Switch(checked = viewModel.mcpEnabled, onCheckedChange = viewModel::toggleMcpEnabled)
                 }
                 OutlinedTextField(
                     value = viewModel.mcpPortText,
