@@ -1,5 +1,9 @@
 package org.skepsun.kototoro.details.ui.pager.chapters.compose
 
+import android.graphics.Bitmap
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.BoxScope
@@ -12,10 +16,15 @@ import androidx.compose.ui.res.stringResource
 import org.skepsun.kototoro.R
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
 import android.text.format.Formatter
 import java.text.NumberFormat
 import androidx.compose.ui.platform.LocalContext
@@ -43,8 +52,14 @@ import org.skepsun.kototoro.core.ui.chapters.ChapterListCard as SharedChapterLis
 import org.skepsun.kototoro.details.domain.ChapterThumbnailResolver
 import org.skepsun.kototoro.details.domain.LocalChapterStats
 import org.skepsun.kototoro.details.domain.LocalChapterStatsResolver
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import org.skepsun.kototoro.core.model.getContentType
 import org.skepsun.kototoro.details.ui.model.ChapterListItem
 import org.skepsun.kototoro.parsers.model.ContentChapter
+import org.skepsun.kototoro.parsers.model.ContentType
+import org.skepsun.kototoro.video.ui.VideoFramePreviews
 
 /** Android resource and TV-focus adapters for the shared chapter cards. */
 @Composable
@@ -170,13 +185,112 @@ private fun chapterThumbnail(
             .diskCacheKey(cacheKey)
             .build()
     }
+    val isVideo = item.chapter.source.getContentType() == ContentType.VIDEO ||
+        item.chapter.source.getContentType() == ContentType.HENTAI_VIDEO ||
+        item.chapter.source == org.skepsun.kototoro.core.model.LocalVideoSource
+    val framePreviews = if (isVideo) {
+        remember(context.applicationContext) {
+            EntryPointAccessors.fromApplication<ChapterThumbnailEntryPoint>(context.applicationContext)
+                .videoFramePreviews
+        }
+    } else {
+        null
+    }
     return {
+        if (framePreviews != null) {
+            SwipePreviewThumbnail(
+                item = item,
+                request = request,
+                headers = metadata.posterHeaders,
+                previews = framePreviews,
+            )
+        } else {
+            AsyncImage(
+                model = request,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+}
+
+/**
+ * Video thumbnail with swipe-to-preview: dragging horizontally across the thumbnail
+ * scrubs through extracted frames of the video (starting from the touch position);
+ * releasing restores the poster. Ordinary taps/long-presses keep their usual meaning
+ * (open / select) — this only engages once a horizontal drag takes over.
+ */
+@Composable
+private fun SwipePreviewThumbnail(
+    item: ChapterListItem,
+    request: coil3.request.ImageRequest,
+    headers: Map<String, String>,
+    previews: VideoFramePreviews,
+) {
+    var previewBitmap by remember(item.chapter.id) { mutableStateOf<Bitmap?>(null) }
+    var durationMs by remember(item.chapter.id) { mutableStateOf<Long?>(null) }
+    var previewJob by remember(item.chapter.id) { mutableStateOf<Job?>(null) }
+    val scope = rememberCoroutineScope()
+    val url = item.chapter.url
+
+    fun launchPreview(fraction: Float) {
+        previewJob?.cancel()
+        previewJob = scope.launch {
+            if (durationMs == null) {
+                durationMs = previews.durationMs(url, headers)
+            }
+            val duration = durationMs ?: return@launch
+            delay(60)
+            previewBitmap = previews.frameAt(url, headers, (fraction * duration).toLong())
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .pointerInput(item.chapter.id) {
+                var accumulatedX = 0f
+                var startFraction = 0f
+                detectHorizontalDragGestures(
+                    onDragStart = { offset ->
+                        accumulatedX = 0f
+                        startFraction = if (size.width > 0) {
+                            (offset.x / size.width).coerceIn(0f, 1f)
+                        } else {
+                            0f
+                        }
+                        launchPreview(startFraction)
+                    },
+                    onDrag = { change, dragAmount ->
+                        change.consume()
+                        accumulatedX += dragAmount
+                        val fraction = if (size.width > 0) {
+                            (startFraction + accumulatedX / size.width).coerceIn(0f, 1f)
+                        } else {
+                            startFraction
+                        }
+                        launchPreview(fraction)
+                    },
+                    onDragEnd = { previewBitmap = null },
+                    onDragCancel = { previewBitmap = null },
+                )
+            },
+    ) {
         AsyncImage(
             model = request,
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize(),
         )
+        previewBitmap?.let { bitmap ->
+            Image(
+                bitmap = bitmap.asImageBitmap(),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
     }
 }
 
@@ -195,6 +309,7 @@ private fun chapterThumbnailAspectRatio(item: ChapterListItem): Float {
 internal interface ChapterThumbnailEntryPoint {
     val chapterThumbnailResolver: ChapterThumbnailResolver
     val localChapterStatsResolver: LocalChapterStatsResolver
+    val videoFramePreviews: VideoFramePreviews
 }
 
 /** The chapter's first page, looked up only once the card is composed; null for chapters without pages to show. */

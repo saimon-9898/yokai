@@ -207,6 +207,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -329,6 +334,9 @@ class VideoPlayerActivity : BaseComposeFullscreenActivity(), ReaderNavigationCal
     @Inject
     lateinit var appSettings: AppSettings
 
+    @Inject
+    lateinit var videoFramePreviews: VideoFramePreviews
+
     private lateinit var devicePerformanceInfo: DevicePerformanceInfo
     private lateinit var effectivePlaybackConfig: EffectiveVideoPlaybackConfig
     private var playbackConfigOverride: EffectiveVideoPlaybackConfig? = null
@@ -440,6 +448,9 @@ class VideoPlayerActivity : BaseComposeFullscreenActivity(), ReaderNavigationCal
     private var unlockButtonVisible by mutableStateOf(false)
     private var seekFeedbackState by mutableStateOf<VideoSeekFeedbackState?>(null)
     private var seekFeedbackDismissJob: Job? = null
+    private var seekPreviewBitmap by mutableStateOf<Bitmap?>(null)
+    private var seekPreviewJob: Job? = null
+    private var lastSeekPreviewPositionMs: Long = -1L
     private var aspectRatioToast: Toast? = null
     private val aspectRatioOptions = intArrayOf(
         R.string.video_aspect_ratio_fit,
@@ -1018,7 +1029,20 @@ class VideoPlayerActivity : BaseComposeFullscreenActivity(), ReaderNavigationCal
                             onLockedAreaClick = ::showLockedUi,
                             onUnlockClick = ::exitScreenLock,
                         )
-                        seekFeedbackState?.let { VideoSeekFeedback(it) }
+                        seekFeedbackState?.let { state ->
+                            VideoSeekFeedback(state)
+                            seekPreviewBitmap?.let { bitmap ->
+                                Image(
+                                    bitmap = bitmap.asImageBitmap(),
+                                    contentDescription = null,
+                                    modifier = Modifier
+                                        .align(Alignment.Center)
+                                        .offset(y = (-118).dp)
+                                        .size(width = 176.dp, height = 99.dp)
+                                        .clip(RoundedCornerShape(8.dp)),
+                                )
+                            }
+                        }
                         actionDialogState?.let { state ->
                             VideoActionDialog(
                                 state = state,
@@ -5813,11 +5837,33 @@ class VideoPlayerActivity : BaseComposeFullscreenActivity(), ReaderNavigationCal
         }
         // The bubble's shape (jump sentence, padded clock, hour digits taken from the length) is shared with desktop.
         seekFeedbackState = videoSeekFeedbackState(posMs, durationMs, delta)
+        scheduleSeekPreview(posMs)
+    }
+
+    private fun scheduleSeekPreview(positionMs: Long) {
+        val url = currentMediaUrl?.takeIf { it.isNotBlank() } ?: return
+        val headers = currentMediaHeaders.orEmpty()
+        if (kotlin.math.abs(positionMs - lastSeekPreviewPositionMs) > 5_000L) {
+            seekPreviewBitmap = null
+        }
+        lastSeekPreviewPositionMs = positionMs
+        seekPreviewJob?.cancel()
+        seekPreviewJob = lifecycleScope.launch {
+            kotlinx.coroutines.delay(120L)
+            val frame = videoFramePreviews.frameAt(url, headers, positionMs)
+            if (seekFeedbackState != null) {
+                seekPreviewBitmap = frame
+            }
+        }
     }
 
     private fun hideSeekFeedback() {
         seekFeedbackDismissJob?.cancel()
         seekFeedbackDismissJob = null
+        seekPreviewJob?.cancel()
+        seekPreviewJob = null
+        seekPreviewBitmap = null
+        lastSeekPreviewPositionMs = -1L
         seekFeedbackState = null
     }
 
