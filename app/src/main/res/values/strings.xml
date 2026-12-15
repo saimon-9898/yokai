@@ -493,6 +493,7 @@
     <string name="video_page_download_started">Download started</string>
     <string name="video_page_download_failed">Download failed to start</string>
     <string name="video_page_open_series">View series details</string>
+    <string name="details_performers">Performers</string>
     <string name="ai_agent">AI Agent</string>
     <string name="ai_agent_settings">AI agent settings</string>
     <string name="ai_backend_opencode">OpenCode server</string>

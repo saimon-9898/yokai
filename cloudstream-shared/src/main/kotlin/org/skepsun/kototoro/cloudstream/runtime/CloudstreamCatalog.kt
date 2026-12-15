@@ -111,7 +111,10 @@ class CloudstreamCatalog(
             description = response.plot ?: manga.description,
             tags = response.tags.orEmpty().map { ContentTag(it, it, source) }.toSet().ifEmpty { manga.tags },
             state = response.toKotoState() ?: manga.state,
-            authors = manga.authors,
+            // Cast (performers for video providers) becomes authors when the provider gives any;
+            // the full cast with roles/avatars stays in sourceData metadata for UI display.
+            authors = response.actors.orEmpty().map { it.actor.name }
+                .filter { it.isNotBlank() }.toSet().ifEmpty { manga.authors },
             chapters = chapters,
             sourceData = response.toContentMetadata(manga.sourceData, source.name),
         )

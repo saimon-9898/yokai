@@ -1076,6 +1076,31 @@ internal fun DetailsHeader(
                     outlined = showSummaryCards,
                 )
             }
+            // Cloudstream cast (performers for video providers), captured into sourceData at
+            // load time. Shown as chips; tapping a name searches that performer/author.
+            val performers = remember(content?.sourceData) {
+                content?.let { CloudstreamMetadataCodec.decodeContent(it.sourceData) }
+                    ?.actors.orEmpty()
+            }
+            if (performers.isNotEmpty()) {
+                Text(
+                    text = stringResource(R.string.details_performers),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(top = 12.dp),
+                )
+                DetailsTagChips(
+                    tags = performers.map { actor ->
+                        val label = actor.roleName?.takeIf { it.isNotBlank() }?.let { role ->
+                            "${actor.name} · $role"
+                        } ?: actor.name
+                        DetailsTagChip(actor.name, label)
+                    },
+                    onTagClick = onAuthorClick,
+                    modifier = Modifier.padding(top = 4.dp),
+                    outlined = showSummaryCards,
+                )
+            }
         }
 
 

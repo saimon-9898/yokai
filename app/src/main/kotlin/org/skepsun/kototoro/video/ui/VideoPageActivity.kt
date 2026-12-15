@@ -33,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -48,6 +49,9 @@ import org.skepsun.kototoro.R
 import org.skepsun.kototoro.core.nav.AppRouter
 import org.skepsun.kototoro.core.nav.ReaderIntent
 import org.skepsun.kototoro.core.nav.router
+import org.skepsun.kototoro.cloudstream.runtime.CloudstreamMetadataCodec
+import org.skepsun.kototoro.core.ui.compose.DetailsTagChip
+import org.skepsun.kototoro.core.ui.compose.DetailsTagChips
 import org.skepsun.kototoro.core.ui.BaseComposeActivity
 import org.skepsun.kototoro.core.util.ext.getParcelableExtraCompat
 import org.skepsun.kototoro.parsers.model.Content
@@ -221,6 +225,51 @@ private fun VideoPageScreen(
                         Text(stringResource(R.string.video_page_download))
                     }
                 }
+            }
+
+            if (manga.tags.isNotEmpty()) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    stringResource(R.string.tags),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                DetailsTagChips(
+                    tags = manga.tags.map { tag -> DetailsTagChip(tag.title, tag.title) },
+                )
+            }
+
+            val cloudstreamMeta = remember(manga.sourceData) {
+                CloudstreamMetadataCodec.decodeContent(manga.sourceData)
+            }
+            val performerLabels = cloudstreamMeta?.actors.orEmpty().map { actor ->
+                actor.roleName?.takeIf { it.isNotBlank() }?.let { role ->
+                    "${actor.name} · $role"
+                } ?: actor.name
+            }.ifEmpty { manga.authors.toList() }
+            if (performerLabels.isNotEmpty()) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    stringResource(R.string.details_performers),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                DetailsTagChips(
+                    tags = performerLabels.map { label -> DetailsTagChip(label, label) },
+                )
+            }
+
+            val cloudMetaLine = listOfNotNull(
+                cloudstreamMeta?.year?.takeIf { it > 0 }?.toString(),
+                cloudstreamMeta?.durationMinutes?.takeIf { it > 0 }?.let { "$it min" },
+                cloudstreamMeta?.quality?.takeIf { it.isNotBlank() },
+            ).joinToString(" • ")
+            if (cloudMetaLine.isNotEmpty()) {
+                Text(
+                    cloudMetaLine,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
 
             TextButton(onClick = onOpenSeries) {
