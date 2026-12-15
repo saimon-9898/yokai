@@ -57,10 +57,18 @@ jobs:
             FILTER="org.skepsun.kototoro.reader.*"
           fi
           echo "filter: $FILTER"
+          # Fork hardening (same as debug-build): standard runners get OOM-killed at
+          # compile peak memory (6G Gradle + 6G Kotlin daemons). Compile test sources
+          # first with capped heaps, kill the resident daemons, then run the tests
+          # with the compile outputs UP-TO-DATE.
+          ./gradlew :app:compileDebugUnitTestKotlin --no-daemon --stacktrace --no-parallel --max-workers=1 -Dorg.gradle.jvmargs=-Xmx3g -Dkotlin.daemon.jvmargs=-Xmx4g
+          pkill -f KotlinCompileDaemon || true
+          pkill -f aapt2 || true
+          sleep 5
           if [ -n "$FILTER" ]; then
-            ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace --tests "$FILTER"
+            ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace --no-parallel --max-workers=1 -Dorg.gradle.jvmargs=-Xmx3g -Dkotlin.daemon.jvmargs=-Xmx3g --tests "$FILTER"
           else
-            ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace
+            ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace --no-parallel --max-workers=1 -Dorg.gradle.jvmargs=-Xmx3g -Dkotlin.daemon.jvmargs=-Xmx3g
           fi
 
       - name: Upload test report
