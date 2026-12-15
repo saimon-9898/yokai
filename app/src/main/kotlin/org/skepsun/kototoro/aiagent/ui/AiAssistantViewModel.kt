@@ -53,6 +53,11 @@ class AiAssistantViewModel @Inject constructor(
 
     var notice by mutableStateOf<String?>(null)
 
+    var backendType by mutableStateOf(settings.aiBackendType)
+    var serverUrl by mutableStateOf(settings.aiServerUrl)
+    var serverPassword by mutableStateOf(settings.aiServerPassword)
+    var serverModel by mutableStateOf(settings.aiServerModel)
+
     var baseUrl by mutableStateOf(settings.aiAgentApiBaseUrl)
     var apiKey by mutableStateOf(settings.aiAgentApiKey)
     var model by mutableStateOf(settings.aiAgentModel)
@@ -70,6 +75,10 @@ class AiAssistantViewModel @Inject constructor(
     }
 
     fun saveSettings() {
+        settings.aiBackendType = backendType
+        settings.aiServerUrl = serverUrl
+        settings.aiServerPassword = serverPassword
+        settings.aiServerModel = serverModel
         settings.aiAgentApiBaseUrl = baseUrl
         settings.aiAgentApiKey = apiKey
         settings.aiAgentModel = model

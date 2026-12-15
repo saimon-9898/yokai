@@ -29,6 +29,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -250,29 +251,67 @@ private fun AiAgentSettingsDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                OutlinedTextField(
-                    value = viewModel.baseUrl,
-                    onValueChange = { viewModel.baseUrl = it },
-                    label = { Text(stringResource(R.string.ai_agent_endpoint_url)) },
-                    supportingText = { Text(stringResource(R.string.ai_agent_endpoint_hint)) },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                )
-                OutlinedTextField(
-                    value = viewModel.apiKey,
-                    onValueChange = { viewModel.apiKey = it },
-                    label = { Text(stringResource(R.string.ai_agent_api_key)) },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                )
-                OutlinedTextField(
-                    value = viewModel.model,
-                    onValueChange = { viewModel.model = it },
-                    label = { Text(stringResource(R.string.ai_agent_model)) },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = viewModel.backendType == "opencode_server",
+                        onClick = { viewModel.backendType = "opencode_server" },
+                        label = { Text(stringResource(R.string.ai_backend_opencode)) },
+                    )
+                    FilterChip(
+                        selected = viewModel.backendType == "openai",
+                        onClick = { viewModel.backendType = "openai" },
+                        label = { Text(stringResource(R.string.ai_backend_openai)) },
+                    )
+                }
+                if (viewModel.backendType == "opencode_server") {
+                    OutlinedTextField(
+                        value = viewModel.serverUrl,
+                        onValueChange = { viewModel.serverUrl = it },
+                        label = { Text(stringResource(R.string.ai_server_url)) },
+                        supportingText = { Text(stringResource(R.string.ai_server_hint)) },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                    )
+                    OutlinedTextField(
+                        value = viewModel.serverPassword,
+                        onValueChange = { viewModel.serverPassword = it },
+                        label = { Text(stringResource(R.string.ai_server_password)) },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                    )
+                    OutlinedTextField(
+                        value = viewModel.serverModel,
+                        onValueChange = { viewModel.serverModel = it },
+                        label = { Text(stringResource(R.string.ai_server_model)) },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                    )
+                } else {
+                    OutlinedTextField(
+                        value = viewModel.baseUrl,
+                        onValueChange = { viewModel.baseUrl = it },
+                        label = { Text(stringResource(R.string.ai_agent_endpoint_url)) },
+                        supportingText = { Text(stringResource(R.string.ai_agent_endpoint_hint)) },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                    )
+                    OutlinedTextField(
+                        value = viewModel.apiKey,
+                        onValueChange = { viewModel.apiKey = it },
+                        label = { Text(stringResource(R.string.ai_agent_api_key)) },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                    )
+                    OutlinedTextField(
+                        value = viewModel.model,
+                        onValueChange = { viewModel.model = it },
+                        label = { Text(stringResource(R.string.ai_agent_model)) },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                    )
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(stringResource(R.string.ai_agent_confirm_actions), style = MaterialTheme.typography.titleSmall)

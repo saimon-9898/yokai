@@ -487,6 +487,12 @@
     <string name="home_quick_action_ai_agent">AI Agent</string>
     <string name="ai_agent">AI Agent</string>
     <string name="ai_agent_settings">AI agent settings</string>
+    <string name="ai_backend_opencode">OpenCode server</string>
+    <string name="ai_backend_openai">OpenAI-compatible API</string>
+    <string name="ai_server_url">OpenCode server URL</string>
+    <string name="ai_server_password">Server password</string>
+    <string name="ai_server_model">OpenCode model (provider/model)</string>
+    <string name="ai_server_hint">Run `opencode serve` on this device or PC (same network). That agent can also drive this app through its MCP tools. Default model below is a free OpenCode model — change it to any model your server can use.</string>
     <string name="ai_agent_endpoint_url">AI endpoint URL</string>
     <string name="ai_agent_endpoint_hint">Default is the OpenCode Console (Zen) inference API — paste your Console API key below. Any other OpenAI-compatible base URL works too (OpenAI, OpenRouter, Go: https://opencode.ai/zen/go/v1, or a local/LAN model server). Chat completions with tool calling are required.</string>
     <string name="ai_agent_api_key">API key (blank for local servers)</string>

@@ -316,6 +316,24 @@ class AppSettings @Inject constructor(@ApplicationContext private val context: C
         }
     }
 
+    /** "opencode_server" (local/remote `opencode serve` session API) or "openai" (OpenAI-compatible chat completions). */
+    var aiBackendType: String
+        get() = prefs.getString(KEY_AI_BACKEND_TYPE, "opencode_server").orEmpty()
+        set(value) = prefs.edit { putString(KEY_AI_BACKEND_TYPE, value) }
+
+    var aiServerUrl: String
+        get() = prefs.getString(KEY_AI_SERVER_URL, "http://127.0.0.1:4096").orEmpty()
+        set(value) = prefs.edit { putString(KEY_AI_SERVER_URL, value.trim()) }
+
+    var aiServerPassword: String
+        get() = prefs.getString(KEY_AI_SERVER_PASSWORD, "").orEmpty()
+        set(value) = prefs.edit { putString(KEY_AI_SERVER_PASSWORD, value.trim()) }
+
+    /** "providerID/modelID" used when creating sessions on the OpenCode server. */
+    var aiServerModel: String
+        get() = prefs.getString(KEY_AI_SERVER_MODEL, "opencode/muse-ember-1.1-free").orEmpty()
+        set(value) = prefs.edit { putString(KEY_AI_SERVER_MODEL, value.trim()) }
+
     var aiAgentApiBaseUrl: String
         // Default backend: OpenCode Console (Zen) OpenAI-compatible inference API.
         // The user pastes their own Console API key in AI agent settings; any other
@@ -3597,6 +3615,10 @@ class AppSettings @Inject constructor(@ApplicationContext private val context: C
         const val KEY_LOCAL_NOVEL_DIR_URIS = "local_novel_dir_uris"
         const val KEY_LOCAL_VIDEO_DIR_URIS = "local_video_dir_uris"
         const val KEY_STORAGE_SETUP_DONE = "storage_setup_done"
+        const val KEY_AI_BACKEND_TYPE = "ai_backend_type"
+        const val KEY_AI_SERVER_URL = "ai_server_url"
+        const val KEY_AI_SERVER_PASSWORD = "ai_server_password"
+        const val KEY_AI_SERVER_MODEL = "ai_server_model"
         const val KEY_AI_AGENT_BASE_URL = "ai_agent_base_url"
         const val KEY_AI_AGENT_API_KEY = "ai_agent_api_key"
         const val KEY_AI_AGENT_MODEL = "ai_agent_model"

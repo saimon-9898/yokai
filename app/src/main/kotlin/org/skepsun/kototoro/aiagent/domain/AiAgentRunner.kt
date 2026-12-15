@@ -43,6 +43,7 @@ class AiAgentRunner @Inject constructor(
     private val settings: AppSettings,
     private val client: AiChatClient,
     private val tools: AiTools,
+    private val serverClient: OpenCodeServerClient,
 ) {
 
     suspend fun run(
@@ -51,6 +52,22 @@ class AiAgentRunner @Inject constructor(
         onToolEvent: (toolName: String, resultPreview: String) -> Unit = { _, _ -> },
         confirm: suspend (tool: AiToolDef, args: JsonObject) -> Boolean = { _, _ -> true },
     ): String {
+        if (settings.aiBackendType == "opencode_server") {
+            // The OpenCode server agent owns the conversation (and its own tools, incl. MCP);
+            // the phone-side tool loop and write confirmations do not apply in this mode.
+            val text = history.lastOrNull { it.role == "user" }?.content.orEmpty()
+            val (providerId, modelId) = parseServerModel(settings.aiServerModel)
+            val reply = serverClient.chat(
+                serverUrl = settings.aiServerUrl,
+                password = settings.aiServerPassword,
+                modelProviderId = providerId,
+                modelId = modelId,
+                text = text,
+                onStatus = onStatus,
+            )
+            history += AiChatMessage(role = "assistant", content = reply)
+            return reply
+        }
         val model = settings.aiAgentModel.ifBlank {
             throw IllegalStateException("No AI model configured. Open AI agent settings and set a model (or test the connection to list models).")
         }
@@ -111,6 +128,16 @@ class AiAgentRunner @Inject constructor(
             }
         }
         return "Stopped after $MAX_TOOL_ROUNDS tool rounds without a final answer. Ask me to continue or narrow the request."
+    }
+
+    private fun parseServerModel(value: String): Pair<String, String> {
+        val trimmed = value.trim()
+        val slash = trimmed.indexOf('/')
+        return if (slash > 0) {
+            trimmed.substring(0, slash) to trimmed.substring(slash + 1)
+        } else {
+            "opencode" to trimmed.ifBlank { "muse-ember-1.1-free" }
+        }
     }
 
     private fun parseArgs(argumentsJson: String?): JsonObject {
