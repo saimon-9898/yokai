@@ -207,6 +207,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -222,7 +227,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import org.skepsun.kototoro.core.ui.compose.KototoroMotion
 import org.skepsun.kototoro.core.ui.theme.KototoroTheme
+import org.skepsun.kototoro.core.util.ext.isAnimationsEnabled
 import org.skepsun.kototoro.video.ui.compose.VideoPlayerAction
 import org.skepsun.kototoro.video.ui.compose.formatPlaybackTime
 import org.skepsun.kototoro.video.ui.compose.videoSeekFeedbackState
@@ -1031,16 +1038,35 @@ class VideoPlayerActivity : BaseComposeFullscreenActivity(), ReaderNavigationCal
                         )
                         seekFeedbackState?.let { state ->
                             VideoSeekFeedback(state)
-                            seekPreviewBitmap?.let { bitmap ->
-                                Image(
-                                    bitmap = bitmap.asImageBitmap(),
-                                    contentDescription = null,
-                                    modifier = Modifier
-                                        .align(Alignment.Center)
-                                        .offset(y = (-118).dp)
-                                        .size(width = 176.dp, height = 99.dp)
-                                        .clip(RoundedCornerShape(8.dp)),
-                                )
+                            AnimatedVisibility(
+                                visible = seekPreviewBitmap != null,
+                                enter = if (isAnimationsEnabled) {
+                                    fadeIn(animationSpec = KototoroMotion.fadeFast()) +
+                                        scaleIn(
+                                            animationSpec = KototoroMotion.tweenEaseOut(150),
+                                            initialScale = 0.95f,
+                                        )
+                                } else {
+                                    fadeIn(animationSpec = tween(0))
+                                },
+                                exit = if (isAnimationsEnabled) {
+                                    fadeOut(animationSpec = KototoroMotion.fadeFast())
+                                } else {
+                                    fadeOut(animationSpec = tween(0))
+                                },
+                                modifier = Modifier
+                                    .align(Alignment.Center)
+                                    .offset(y = (-118).dp),
+                            ) {
+                                seekPreviewBitmap?.let { bitmap ->
+                                    Image(
+                                        bitmap = bitmap.asImageBitmap(),
+                                        contentDescription = null,
+                                        modifier = Modifier
+                                            .size(width = 176.dp, height = 99.dp)
+                                            .clip(RoundedCornerShape(8.dp)),
+                                    )
+                                }
                             }
                         }
                         actionDialogState?.let { state ->

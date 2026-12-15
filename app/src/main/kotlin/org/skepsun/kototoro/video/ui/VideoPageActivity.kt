@@ -31,11 +31,20 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlinx.coroutines.delay
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -52,6 +61,8 @@ import org.skepsun.kototoro.core.nav.router
 import org.skepsun.kototoro.cloudstream.runtime.CloudstreamMetadataCodec
 import org.skepsun.kototoro.core.ui.compose.DetailsTagChip
 import org.skepsun.kototoro.core.ui.compose.DetailsTagChips
+import org.skepsun.kototoro.core.ui.compose.KototoroMotion
+import org.skepsun.kototoro.core.util.ext.isAnimationsEnabled
 import org.skepsun.kototoro.core.ui.BaseComposeActivity
 import org.skepsun.kototoro.core.util.ext.getParcelableExtraCompat
 import org.skepsun.kototoro.parsers.model.Content
@@ -113,6 +124,22 @@ private fun VideoPageScreen(
         chapter?.volume?.takeIf { it > 0 }?.let { "Vol. $it" },
         chapter?.scanlator?.takeIf { it.isNotBlank() },
     ).joinToString(" • ")
+    val animationsEnabled = context.isAnimationsEnabled
+    var playVisible by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (animationsEnabled) delay(140)
+        playVisible = true
+    }
+    val playScale by animateFloatAsState(
+        targetValue = if (!animationsEnabled || playVisible) 1f else 0.92f,
+        animationSpec = KototoroMotion.PullSettleSpring,
+        label = "videoPagePlayScale",
+    )
+    val playAlpha by animateFloatAsState(
+        targetValue = if (!animationsEnabled || playVisible) 1f else 0f,
+        animationSpec = KototoroMotion.fadeFast(),
+        label = "videoPagePlayAlpha",
+    )
 
     Column(
         modifier = Modifier
@@ -120,6 +147,7 @@ private fun VideoPageScreen(
             .background(MaterialTheme.colorScheme.background)
             .verticalScroll(rememberScrollState()),
     ) {
+        AnimatedSection(index = 0) {
         Box(modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
             if (!heroUrl.isNullOrBlank()) {
                 AsyncImage(
@@ -147,6 +175,11 @@ private fun VideoPageScreen(
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier
                     .align(Alignment.Center)
+                    .graphicsLayer {
+                        scaleX = playScale
+                        scaleY = playScale
+                        alpha = playAlpha
+                    }
                     .size(72.dp)
                     .clickable(onClick = onPlay),
             ) {
@@ -169,11 +202,13 @@ private fun VideoPageScreen(
                 )
             }
         }
+        }
 
         Column(
             modifier = Modifier.padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            AnimatedSection(index = 1) {
             Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
             if (chapter != null && chapter.title != null) {
                 Text(
@@ -197,7 +232,9 @@ private fun VideoPageScreen(
                     color = MaterialTheme.colorScheme.primary,
                 )
             }
+            }
 
+            AnimatedSection(index = 2) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Button(onClick = onPlay, modifier = Modifier.weight(1f)) {
                     Icon(Icons.Default.PlayArrow, contentDescription = null)
@@ -227,6 +264,8 @@ private fun VideoPageScreen(
                 }
             }
 
+            }
+            AnimatedSection(index = 3) {
             if (manga.tags.isNotEmpty()) {
                 Spacer(Modifier.height(4.dp))
                 Text(
@@ -239,6 +278,7 @@ private fun VideoPageScreen(
                 )
             }
 
+            }
             val cloudstreamMeta = remember(manga.sourceData) {
                 CloudstreamMetadataCodec.decodeContent(manga.sourceData)
             }
@@ -247,6 +287,7 @@ private fun VideoPageScreen(
                     "${actor.name} · $role"
                 } ?: actor.name
             }.ifEmpty { manga.authors.toList() }
+            AnimatedSection(index = 4) {
             if (performerLabels.isNotEmpty()) {
                 Spacer(Modifier.height(4.dp))
                 Text(
@@ -259,6 +300,8 @@ private fun VideoPageScreen(
                 )
             }
 
+            }
+            AnimatedSection(index = 5) {
             val cloudMetaLine = listOfNotNull(
                 cloudstreamMeta?.year?.takeIf { it > 0 }?.toString(),
                 cloudstreamMeta?.durationMinutes?.takeIf { it > 0 }?.let { "$it min" },
@@ -276,6 +319,8 @@ private fun VideoPageScreen(
                 Text(stringResource(R.string.video_page_open_series))
             }
 
+            }
+            AnimatedSection(index = 6) {
             val description = manga.description
                 ?.replace(Regex("<[^>]+>"), " ")
                 ?.replace(Regex("\\s+"), " ")
@@ -285,8 +330,35 @@ private fun VideoPageScreen(
                 Text(stringResource(R.string.description), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 Text(description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            }
             Spacer(Modifier.navigationBarsPadding())
         }
+    }
+}
+
+/**
+ * Staggered entrance for one video-page section: fade + gentle rise, 45ms per index.
+ * Purpose: prevent the jarring teleport of a freshly opened page. With system animations
+ * disabled this renders content immediately (no movement, no delay).
+ */
+@Composable
+private fun AnimatedSection(index: Int, content: @Composable () -> Unit) {
+    val context = LocalContext.current
+    if (!context.isAnimationsEnabled) {
+        content()
+        return
+    }
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(index * 45L)
+        visible = true
+    }
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(animationSpec = KototoroMotion.fadeFast()) +
+            slideInVertically(animationSpec = KototoroMotion.tweenEaseOut(240)) { fullHeight -> fullHeight / 6 },
+    ) {
+        content()
     }
 }
 
