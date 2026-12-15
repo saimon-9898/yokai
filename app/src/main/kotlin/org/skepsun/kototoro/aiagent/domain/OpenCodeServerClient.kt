@@ -76,6 +76,12 @@ class OpenCodeServerClient @Inject constructor(
         return awaitReply(base, password, sid, promptCreatedAt, onStatus)
     }
 
+    /** Lists existing sessions on the server; used by the settings "Test connection" action. */
+    suspend fun ping(serverUrl: String, password: String): Int {
+        val response = request(normalizeBaseUrl(serverUrl), password, "GET", "/api/session", null)
+        return (response["data"] as? JsonArray)?.size ?: 0
+    }
+
     private suspend fun createSession(
         base: String,
         password: String,

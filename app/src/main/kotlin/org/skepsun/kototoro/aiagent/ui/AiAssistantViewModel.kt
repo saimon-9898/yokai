@@ -26,6 +26,7 @@ class AiAssistantViewModel @Inject constructor(
     private val settings: AppSettings,
     private val runner: AiAgentRunner,
     private val client: AiChatClient,
+    private val serverClient: org.skepsun.kototoro.aiagent.domain.OpenCodeServerClient,
     private val mcpServer: AiMcpServer,
 ) : ViewModel() {
 
@@ -93,14 +94,19 @@ class AiAssistantViewModel @Inject constructor(
         statusText = "Testing connection…"
         viewModelScope.launch {
             try {
-                val models = client.listModels(baseUrl.trim(), apiKey.trim())
-                if (model.isBlank() && models.isNotEmpty()) {
-                    model = models.first()
-                }
-                notice = if (models.isEmpty()) {
-                    "Connected, but the endpoint returned no models. Set a model name manually."
+                if (backendType == "opencode_server") {
+                    val sessions = serverClient.ping(serverUrl.trim(), serverPassword.trim())
+                    notice = "Connected to OpenCode server at ${serverUrl.trim()} ($sessions existing sessions)"
                 } else {
-                    "Connected. Models: ${models.take(12).joinToString(", ")}"
+                    val models = client.listModels(baseUrl.trim(), apiKey.trim())
+                    if (model.isBlank() && models.isNotEmpty()) {
+                        model = models.first()
+                    }
+                    notice = if (models.isEmpty()) {
+                        "Connected, but the endpoint returned no models. Set a model name manually."
+                    } else {
+                        "Connected. Models: ${models.take(12).joinToString(", ")}"
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e
