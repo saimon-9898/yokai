@@ -32,6 +32,7 @@ composeCompiler {
 }
 
 def allAbiFilters = ['arm64-v8a', 'armeabi-v7a', 'x86_64', 'x86']
+def requestedAbi = providers.gradleProperty('kototoroAbi').orNull?.trim()
 def requestedTaskNames = gradle.startParameter.taskNames.collect { it.toLowerCase(Locale.ROOT) }
 def debugOnlyAbiBuild = !requestedTaskNames.isEmpty() &&
 	requestedTaskNames.any { it.contains('debug') } &&
@@ -46,7 +47,7 @@ if (lanPairingNativeArtifact != null && !lanPairingExperimental && !lanSyncRelea
 if (lanSyncRelease && lanPairingNativeArtifact == null) {
 	throw new GradleException('kototoroLanSyncRelease requires a verified Android LAN pairing artifact')
 }
-def activeAbiFilters = debugOnlyAbiBuild ? ['arm64-v8a'] : allAbiFilters
+def activeAbiFilters = requestedAbi ? [requestedAbi] : (debugOnlyAbiBuild ? ['arm64-v8a'] : allAbiFilters)
 
 android {
 	// Phase B: Compose 1.12 requires compileSdk 37; targetSdk stays 36
