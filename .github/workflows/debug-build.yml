@@ -54,14 +54,13 @@ jobs:
       run: |
         set -euo pipefail
         NDK_VER="28.2.13676358"
-        if [ -n "${ANDROID_HOME:-}" ] && [ -d "$ANDROID_HOME/ndk/$NDK_VER" ]; then
-          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$NDK_VER"
-        fi
-        if [ -z "${ANDROID_NDK_HOME:-}" ] || [ ! -d "${ANDROID_NDK_HOME:-}" ]; then
+        export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+        export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$NDK_VER"
+        if [ ! -d "$ANDROID_NDK_HOME" ]; then
           echo "Installing Android NDK r28c ($NDK_VER)..."
-          yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VER" >/dev/null
-          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$NDK_VER"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VER"
         fi
+        test -f "$ANDROID_NDK_HOME/source.properties"
         echo "Using ANDROID_NDK_HOME=$ANDROID_NDK_HOME"
         chmod +x tools/lan-sync/build-elf-pake.sh tools/lan-sync/fetch-pake-archive.sh
         mkdir -p build/lan
