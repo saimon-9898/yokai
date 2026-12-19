@@ -191,8 +191,50 @@ class ExternalExtensionRepoRepository @Inject constructor(
         }
     }
 
+    @Volatile
+    private var lastBuiltinSeedAttemptMs: Long = 0L
+
+    /**
+     * Built-in Cloudstream repository (Crepo +18) shipped with the app, so TV installs
+     * (no keyboard to type a repo URL) get the extension catalog out of the box. Seeded once;
+     * removing the repository later is respected via a persisted flag.
+     */
+    private suspend fun seedBuiltInCloudstreamRepoIfNeeded() {
+        val prefs = appContext.getSharedPreferences(BUILTIN_REPO_PREFS, Context.MODE_PRIVATE)
+        if (prefs.getBoolean(BUILTIN_REPO_FLAG, false)) return
+        val now = System.currentTimeMillis()
+        if (now - lastBuiltinSeedAttemptMs < BUILTIN_SEED_RETRY_MS) return
+        lastBuiltinSeedAttemptMs = now
+        val existing = dao.getByType(ExternalExtensionType.CLOUDSTREAM)
+        if (existing.any { it.baseUrl.contains(BUILTIN_CREPO_MARKER) }) {
+            prefs.edit().putBoolean(BUILTIN_REPO_FLAG, true).apply()
+            return
+        }
+        val result = runCatching { prepareAddRepo(ExternalExtensionType.CLOUDSTREAM, BUILTIN_CREPO_URL) }
+            .onFailure { error ->
+                Log.w(TAG, "seedBuiltInCloudstreamRepo:prepareFailed message=${error.message}")
+            }
+            .getOrNull()
+        when (result) {
+            is PrepareAddRepoResult.Ready -> {
+                confirmAddRepo(result.repo)
+                prefs.edit().putBoolean(BUILTIN_REPO_FLAG, true).apply()
+                Log.d(TAG, "seedBuiltInCloudstreamRepo:added name=${result.repo.displayName}")
+            }
+            is PrepareAddRepoResult.RepoAlreadyExists,
+            is PrepareAddRepoResult.DuplicateFingerprint -> {
+                prefs.edit().putBoolean(BUILTIN_REPO_FLAG, true).apply()
+            }
+            else -> {
+                // Fetch failed (e.g. TV offline on first launch): retry on a later call.
+                Log.w(TAG, "seedBuiltInCloudstreamRepo:deferred result=$result")
+            }
+        }
+    }
+
     private suspend fun upgradeLegacyCloudstreamReposIfNeeded(type: ExternalExtensionType) {
         if (type != ExternalExtensionType.CLOUDSTREAM) return
+        seedBuiltInCloudstreamRepoIfNeeded()
         dao.getByType(type)
             .map { it.toDomain() }
             .filter { repo -> !service.looksLikeResolvedCloudstreamMetadataUrl(repo.baseUrl) }
@@ -270,6 +312,11 @@ class ExternalExtensionRepoRepository @Inject constructor(
 
     private companion object {
         const val TAG = "ExtensionRepo"
+        const val BUILTIN_REPO_PREFS = "extension_repos_builtin"
+        const val BUILTIN_REPO_FLAG = "crepo_seeded_v1"
+        const val BUILTIN_CREPO_URL = "https://raw.githubusercontent.com/saimon-9898/crepo/builds/repo.json"
+        const val BUILTIN_CREPO_MARKER = "saimon-9898/crepo"
+        const val BUILTIN_SEED_RETRY_MS = 60_000L
     }
 }
 
