@@ -50,12 +50,28 @@ jobs:
     - name: Grant execute permission for gradlew
       run: chmod +x gradlew
 
+    - name: Build LAN pairing native lib (Android)
+      run: |
+        set -euo pipefail
+        if [ -z "${ANDROID_NDK_HOME:-}" ] && [ -n "${ANDROID_HOME:-}" ]; then
+          export ANDROID_NDK_HOME="$(ls -d "$ANDROID_HOME"/ndk/28.* 2>/dev/null | head -n1 || true)"
+        fi
+        if [ -z "${ANDROID_NDK_HOME:-}" ]; then
+          echo "No Android NDK found for LAN pairing build" >&2
+          exit 1
+        fi
+        chmod +x tools/lan-sync/build-elf-pake.sh tools/lan-sync/fetch-pake-archive.sh
+        mkdir -p build/lan
+        ./tools/lan-sync/fetch-pake-archive.sh build/lan/mbedtls.tar.bz2
+        ./tools/lan-sync/build-elf-pake.sh android build/lan/mbedtls.tar.bz2 build/lan/pake-android
+        echo "LAN_PAIRING_PROPS=-PkototoroLanPairingExperimental=true -PkototoroLanPairingNativeArtifact=$PWD/build/lan/pake-android" >> "$GITHUB_ENV
+
     # Two invocations on purpose: the Kotlin compile daemon stays resident (holding
     # gigabytes) after compilation, and the following dex/resource stages then get the
     # runner OOM-killed at peak memory. Compile first, kill the daemons, then package
     # with the compile outputs UP-TO-DATE so no Kotlin daemon is respawned.
     - name: Compile app
-      run: ./gradlew :app:compileDebugKotlin --no-daemon --stacktrace --no-parallel --max-workers=1 -Dorg.gradle.jvmargs=-Xmx3g -Dkotlin.daemon.jvmargs=-Xmx4g
+      run: ./gradlew :app:compileDebugKotlin --no-daemon --stacktrace --no-parallel --max-workers=1 -Dorg.gradle.jvmargs=-Xmx3g -Dkotlin.daemon.jvmargs=-Xmx4g $LAN_PAIRING_PROPS
 
     - name: Free compiler daemons before packaging
       run: |
@@ -65,7 +81,7 @@ jobs:
         free -h
 
     - name: Build Debug APK
-      run: ./gradlew assembleDebug --no-daemon --stacktrace --no-parallel --max-workers=1 -Dorg.gradle.jvmargs=-Xmx3g -Dkotlin.daemon.jvmargs=-Xmx3g
+      run: ./gradlew assembleDebug --no-daemon --stacktrace --no-parallel --max-workers=1 -Dorg.gradle.jvmargs=-Xmx3g -Dkotlin.daemon.jvmargs=-Xmx3g $LAN_PAIRING_PROPS
 
     - name: List APK outputs
       run: find app/build/outputs/apk -name "*.apk" -type f
