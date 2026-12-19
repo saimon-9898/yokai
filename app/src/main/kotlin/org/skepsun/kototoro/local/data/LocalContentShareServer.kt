@@ -51,7 +51,7 @@ class LocalContentShareServer @Inject constructor(
         val ip = NetworkUtils.getLocalIpAddress(context)
             ?: throw IllegalStateException("No LAN address")
         val http = Server(ip)
-        http.start(SOCKET_READ_TIMEOUT, false)
+        http.start(NanoHTTPD.SOCKET_READ_TIMEOUT, false)
         server = http
         startSsdp(ip, http.listeningPort)
         Log.i(TAG, "Local content share server started on $ip:${http.listeningPort}")
@@ -111,7 +111,7 @@ class LocalContentShareServer @Inject constructor(
 
     fun endpoint(): Pair<String, Int>? {
         val s = server ?: return null
-        return (s.hostname ?: NetworkUtils.getLocalIpAddress(context) ?: return null) to s.listeningPort
+        return (s.hostName.ifBlank { NetworkUtils.getLocalIpAddress(context) ?: return null }) to s.listeningPort
     }
 
     private fun authorize(session: IHTTPSession): Boolean {
@@ -121,7 +121,7 @@ class LocalContentShareServer @Inject constructor(
         return provided != null && constantTimeEquals(provided, token)
     }
 
-    private inner class Server(host: String) : NanoHTTPD(host, 0) {
+    private inner class Server(val hostName: String) : NanoHTTPD(hostName, 0) {
         override fun serve(session: IHTTPSession): Response {
             if (!authorize(session)) {
                 return newFixedLengthResponse(Response.Status.UNAUTHORIZED, MIME_PLAINTEXT, "unauthorized")
