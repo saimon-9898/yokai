@@ -52,8 +52,26 @@ jobs:
     - name: Grant execute permission for gradlew
       run: chmod +x gradlew
 
+    - name: Build LAN pairing native lib (Android)
+      run: |
+        set -euo pipefail
+        NDK_VER="28.2.13676358"
+        export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+        export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$NDK_VER"
+        if [ ! -d "$ANDROID_NDK_HOME" ]; then
+          echo "Installing Android NDK r28c ($NDK_VER)..."
+          (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VER"
+        fi
+        test -f "$ANDROID_NDK_HOME/source.properties"
+        echo "Using ANDROID_NDK_HOME=$ANDROID_NDK_HOME"
+        chmod +x tools/lan-sync/build-elf-pake.sh tools/lan-sync/fetch-pake-archive.sh
+        mkdir -p build/lan
+        ./tools/lan-sync/fetch-pake-archive.sh build/lan/mbedtls.tar.bz2
+        ./tools/lan-sync/build-elf-pake.sh android build/lan/mbedtls.tar.bz2 build/lan/pake-android
+        echo "LAN_PAIRING_PROPS=-PkototoroLanPairingExperimental=true -PkototoroLanPairingNativeArtifact=$PWD/build/lan/pake-android" >> "$GITHUB_ENV"
+
     - name: Compile app
-      run: ./gradlew :app:compileDebugKotlin --no-daemon --stacktrace --no-parallel --max-workers=1 -Dorg.gradle.jvmargs=-Xmx3g -Dkotlin.daemon.jvmargs=-Xmx4g -PkototoroAbi=${{ inputs.abi }}
+      run: ./gradlew :app:compileDebugKotlin --no-daemon --stacktrace --no-parallel --max-workers=1 -Dorg.gradle.jvmargs=-Xmx3g -Dkotlin.daemon.jvmargs=-Xmx4g -PkototoroAbi=${{ inputs.abi }} $LAN_PAIRING_PROPS
 
     - name: Free compiler daemons before packaging
       run: |
@@ -63,7 +81,7 @@ jobs:
         free -h
 
     - name: Build Debug APK
-      run: ./gradlew assembleDebug --no-daemon --stacktrace --no-parallel --max-workers=1 -Dorg.gradle.jvmargs=-Xmx3g -Dkotlin.daemon.jvmargs=-Xmx3g -PkototoroAbi=${{ inputs.abi }}
+      run: ./gradlew assembleDebug --no-daemon --stacktrace --no-parallel --max-workers=1 -Dorg.gradle.jvmargs=-Xmx3g -Dkotlin.daemon.jvmargs=-Xmx3g -PkototoroAbi=${{ inputs.abi }} $LAN_PAIRING_PROPS
 
     - name: List APK outputs
       run: find app/build/outputs/apk -name "*.apk" -type f
@@ -83,6 +101,6 @@ jobs:
         TAG="tv-debug-${{ inputs.abi }}-$(date -u +%Y%m%d-%H%M%S)"
         gh release create "$TAG" app/build/outputs/apk/debug/*${{ inputs.abi }}*.apk \
           --title "Yokai TV debug ${{ inputs.abi }} $TAG" \
-          --notes "Debug TV build (${{ inputs.abi }}) of Yokai (commit ${{ github.sha }}). Includes TV remote 10/15/30s seek support." \
+          --notes "Debug TV build (${{ inputs.abi }}) of Yokai (commit ${{ github.sha }}). Includes TV remote 10/15/30s seek support and LAN TV-phone link: pair from phone, then Local storage shows phone downloads streamed over Wi-Fi (DLNA MediaServer on phone)." \
           --prerelease
         echo "Published release $TAG"
