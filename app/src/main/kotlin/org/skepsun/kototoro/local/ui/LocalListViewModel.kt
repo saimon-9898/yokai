@@ -37,7 +37,6 @@ import org.skepsun.kototoro.list.ui.model.QuickFilter
 import org.skepsun.kototoro.list.ui.model.TipModel
 import org.skepsun.kototoro.local.data.LocalStorageChanges
 import org.skepsun.kototoro.local.data.LinkedPhoneRepository
-import org.skepsun.kototoro.core.image.VideoFrameFetcher.Companion.toVideoFrameUrl
 import org.skepsun.kototoro.local.data.LocalStorageManager
 import org.skepsun.kototoro.parsers.model.SortOrder
 import org.skepsun.kototoro.parsers.util.runCatchingCancellable
@@ -157,14 +156,6 @@ class LocalListViewModel @Inject constructor(
 
     override suspend fun onBuildList(list: MutableList<ListModel>) {
         super.onBuildList(list)
-        // Fallback thumbnail for local video items/folders with no cover (media-frame style).
-        for (i in list.indices) {
-            val item = list[i] as? ContentListModel ?: continue
-            val manga = item.manga
-            if (manga.source == org.skepsun.kototoro.core.model.LocalVideoSource && manga.coverUrl.isNullOrBlank() && manga.url.isNotBlank()) {
-                list[i] = item.copy(manga = manga.copy(coverUrl = manga.url.toVideoFrameUrl()))
-            }
-        }
         // Linked-phone downloads (same-APK TV link): streamed from the paired phone over LAN.
         runCatchingCancellable {
             val linked = linkedPhoneRepository.getList(0, SortOrder.UPDATED, null)
