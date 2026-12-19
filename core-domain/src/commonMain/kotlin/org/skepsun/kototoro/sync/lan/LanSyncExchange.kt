@@ -17,8 +17,8 @@ object LanSyncExchange {
     suspend fun exchange(
         channel: AuthenticatedLanProgressChannel,
         initiator: Boolean,
-        manifestProvider: () -> LanFileManifest?,
-        onManifest: (LanFileManifest) -> Unit,
+        manifestProvider: suspend () -> LanFileManifest?,
+        onManifest: suspend (LanFileManifest) -> Unit,
         exportProgress: suspend () -> List<ByteArray>,
         applyProgress: suspend (List<ByteArray>) -> Unit,
         exportLibrary: suspend () -> List<ByteArray>,
@@ -56,7 +56,7 @@ object LanSyncExchange {
 
     private suspend fun receiveManifest(
         channel: AuthenticatedLanProgressChannel,
-        onManifest: (LanFileManifest) -> Unit,
+        onManifest: suspend (LanFileManifest) -> Unit,
     ) {
         val frame = channel.receive(1025)
         val payload = (frame as? LanProgressFrame.Batch)?.payload

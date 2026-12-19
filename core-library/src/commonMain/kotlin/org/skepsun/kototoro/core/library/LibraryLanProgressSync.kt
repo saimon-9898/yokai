@@ -20,7 +20,6 @@ import org.skepsun.kototoro.sync.lan.LanFileManifest
 import org.skepsun.kototoro.sync.lan.LanLibraryBatch
 import org.skepsun.kototoro.sync.lan.LanLibraryCodec
 import org.skepsun.kototoro.sync.lan.LanSyncExchange
-import org.skepsun.kototoro.sync.lan.LanProgressEntry
 import org.skepsun.kototoro.bookmarks.data.BookmarkEntity
 import org.skepsun.kototoro.favourites.data.FavouriteCategoryEntity
 import org.skepsun.kototoro.favourites.data.FavouriteEntity
@@ -82,8 +81,8 @@ class LibraryLanProgressSync private constructor(
     suspend fun exchangeFull(
         channel: AuthenticatedLanProgressChannel,
         initiator: Boolean,
-        manifestProvider: () -> LanFileManifest?,
-        onManifest: (LanFileManifest) -> Unit,
+        manifestProvider: suspend () -> LanFileManifest?,
+        onManifest: suspend (LanFileManifest) -> Unit,
         exportProgress: suspend () -> List<ByteArray>,
         applyProgress: suspend (List<ByteArray>) -> Unit,
         exportLibrary: suspend () -> List<ByteArray>,
@@ -173,9 +172,10 @@ class LibraryLanProgressSync private constructor(
         val categories = batches.flatMap { it.categories }.distinctBy { it.name }
         val favourites = batches.flatMap { it.favourites }
         val bookmarks = batches.flatMap { it.bookmarks }
-        val homes = (favourites + bookmarks).asSequence()
-            .filter { it.work != null && it.source in configuredOnlineSources }
-            .map { it.source }.distinct().toList().associateWith { source ->
+        val homes = (favourites.map { it.source to it.work } + bookmarks.map { it.source to it.work })
+            .asSequence()
+            .filter { it.second != null && it.first in configuredOnlineSources }
+            .map { it.first }.distinct().toList().associateWith { source ->
                 try { declaredHomepage(source) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
             }
         return database.useWriterConnection { connection -> connection.immediateTransaction {
@@ -228,8 +228,8 @@ class LibraryLanProgressSync private constructor(
                 val ids = identities[source to publicUrl]
                 if (ids != null) return if (ids.size == 1) ids.single() else null
                 if (work == null) return null
-                val fakeEntry = LanProgressEntry(source, publicUrl, SyncHistory(0L, 0L, 0L, 0, 0f, 0f, 0L), work)
-                val candidate = LanWorkImport.candidate(fakeEntry.copy(progress = SyncHistory(0L, 1L, 0L, 1, 0f, 0f, 0L)), homes[source]) ?: return null
+                val fakeEntry = LanProgressEntry(source, publicUrl, SyncHistory(0L, 0L, 0L, 0L, 0, 0f, 0f, 0), work)
+                val candidate = LanWorkImport.candidate(fakeEntry.copy(progress = SyncHistory(0L, 1L, 0L, 1L, 1, 0f, 0f, 1)), homes[source]) ?: return null
                 if ((candidate.source to candidate.url) in occupied || nextId == Long.MIN_VALUE) return null
                 val localId = --nextId
                 mangaDao.upsert(candidate.copy(id = localId))
