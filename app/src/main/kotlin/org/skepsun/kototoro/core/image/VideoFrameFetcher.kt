@@ -55,7 +55,11 @@ class VideoFrameFetcher(
 
         override fun create(data: CoilUri, options: Options, imageLoader: ImageLoader): Fetcher? {
             val androidUri = data.toAndroidUri()
-            return if (androidUri.isVideoFrameUri()) VideoFrameFetcher(androidUri, options.context, cache) else null
+            return if (androidUri.isVideoFrameUri() || androidUri.isLikelyVideoFile()) {
+                VideoFrameFetcher(androidUri, options.context, cache)
+            } else {
+                null
+            }
         }
     }
 
@@ -69,6 +73,12 @@ class VideoFrameFetcher(
         private const val FLAT_STDDEV = 8.0
 
         fun Uri.isVideoFrameUri() = fragment == FRAGMENT
+
+        fun Uri.isLikelyVideoFile(): Boolean {
+            val name = (lastPathSegment ?: path ?: toString()).substringBefore('?').substringBefore('#')
+            val ext = name.substringAfterLast('.', "").lowercase()
+            return ext in VIDEO_EXTENSIONS
+        }
 
         fun Uri.toVideoFrameUri(): Uri = buildUpon().fragment(FRAGMENT).build()
 
@@ -192,7 +202,7 @@ class VideoFrameFetcher(
         internal fun extractFrame(context: Context, uri: Uri): Bitmap? {
             val retriever = MediaMetadataRetriever()
             try {
-                retriever.setDataSource(context, uri)
+                setDataSourceCompat(context, retriever, uri)
                 val durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
                     ?.toLongOrNull()?.takeIf { it > 0 }
                 val positionsMs = if (durationMs == null) {
@@ -216,6 +226,21 @@ class VideoFrameFetcher(
                 return fallback ?: retriever.getFrameAtTime(-1L)?.let(::downscale)
             } finally {
                 runCatching { retriever.release() }
+            }
+        }
+
+        private fun setDataSourceCompat(context: Context, retriever: MediaMetadataRetriever, uri: Uri) {
+            val scheme = uri.scheme
+            if (scheme == "file" || scheme.isNullOrBlank()) {
+                retriever.setDataSource(uri.path ?: uri.toString())
+                return
+            }
+            try {
+                retriever.setDataSource(context, uri)
+            } catch (e: Exception) {
+                val fd = context.contentResolver.openFileDescriptor(uri, "r")
+                    ?: throw e
+                fd.use { retriever.setDataSource(it.fileDescriptor) }
             }
         }
 
