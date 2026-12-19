@@ -58,7 +58,7 @@ jobs:
         export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$NDK_VER"
         if [ ! -d "$ANDROID_NDK_HOME" ]; then
           echo "Installing Android NDK r28c ($NDK_VER)..."
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VER"
+          (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VER"
         fi
         test -f "$ANDROID_NDK_HOME/source.properties"
         echo "Using ANDROID_NDK_HOME=$ANDROID_NDK_HOME"
