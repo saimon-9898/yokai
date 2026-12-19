@@ -102,6 +102,7 @@ class ContentCoverFetcherFactoryTest {
         return ContentCoverFetcher.Factory(
             mangaRepositoryFactory = repositoryFactory,
             fetchCoordinator = mockk<ContentCoverFetchCoordinator>(),
+            context = mockk(relaxed = true),
         )
     }
 

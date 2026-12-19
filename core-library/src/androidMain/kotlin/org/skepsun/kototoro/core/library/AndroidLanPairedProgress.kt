@@ -107,6 +107,99 @@ internal class AndroidLanPairedProgress(
             }
         }
 
+    suspend fun listenFull(
+        peerPin: String,
+        localManifest: () -> org.skepsun.kototoro.sync.lan.LanFileManifest?,
+        publish: (address: String, port: Int) -> Unit,
+    ): LanProgressImportResult =
+        once(peerPin) { trust ->
+            withLanResource(discovery::bindListener) { bound ->
+                val server = requireNotNull(bound)
+                server.soTimeout = 500
+                publish(requireNotNull(server.inetAddress.hostAddress), server.localPort)
+                coroutineScope {
+                    val registration = if (Build.VERSION.SDK_INT >= 34) launch {
+                        discovery.advertise(trust.syncHint(peerPin), server).catch { error ->
+                            if (error !is IOException && error !is SecurityException && error !is IllegalStateException) throw error
+                        }.collect()
+                    } else null
+                    try {
+                        acceptFull(trust, peerPin, server, localManifest)
+                    } finally {
+                        registration?.cancel()
+                    }
+                }
+            }
+        }
+
+    private suspend fun acceptFull(
+        trust: AndroidLanTrust,
+        peerPin: String,
+        server: java.net.ServerSocket,
+        localManifest: () -> org.skepsun.kototoro.sync.lan.LanFileManifest?,
+    ): LanProgressImportResult {
+        var report: LanProgressImportResult? = null
+        while (report == null) {
+            check(withContext(Dispatchers.IO) { trust.isPaired(peerPin) }) { "Peer is no longer paired" }
+            report = withLanResource({
+                try { server.accept() } catch (_: SocketTimeoutException) { null }
+            }) { socket ->
+                if (socket == null || !discovery.allowsPeer(socket.inetAddress)) {
+                    null
+                } else {
+                    acceptAuthenticatedOrNull {
+                        trust.exchangeFull(socket, peerPin, false, library, enabledOnlineSources, localManifest)
+                    }
+                }
+            }
+        }
+        return report
+    }
+
+    suspend fun findAndConnectFull(
+        peerPin: String,
+        localManifest: () -> org.skepsun.kototoro.sync.lan.LanFileManifest?,
+    ): LanProgressImportResult = once(peerPin) { trust ->
+        check(Build.VERSION.SDK_INT >= 34)
+        var found = emptyList<AndroidLanDiscovery.Candidate>()
+        withTimeoutOrNull(2_500) { discovery.browse().collect { found = it } }
+        val candidates = found
+        if (candidates.size !in 1..8) throw NearbySyncUnavailable()
+        val resolved = coroutineScope {
+            candidates.map { candidate ->
+                async {
+                    try {
+                        withTimeoutOrNull(3_000) { discovery.resolve(candidate) }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
+            }.awaitAll().filterNotNull()
+        }
+        val endpoint = trust.syncEndpoint(resolved, peerPin) ?: throw NearbySyncUnavailable()
+        withLanResource({ discovery.connect(endpoint) }) { opened ->
+            val socket = requireNotNull(opened)
+            if (!discovery.allowsPeer(socket.inetAddress)) throw IOException("The local network changed")
+            trust.exchangeFull(socket, peerPin, true, library, enabledOnlineSources, localManifest)
+        }
+    }
+
+    suspend fun connectFull(
+        peerPin: String,
+        host: String,
+        port: Int,
+        localManifest: () -> org.skepsun.kototoro.sync.lan.LanFileManifest?,
+    ): LanProgressImportResult =
+        once(peerPin) { trust ->
+            withLanResource({ discovery.connectPaired(host, port) }) { connected ->
+                val socket = requireNotNull(connected)
+                if (!discovery.allowsPeer(socket.inetAddress)) throw IOException("The local network changed")
+                trust.exchangeFull(socket, peerPin, true, library, enabledOnlineSources, localManifest)
+            }
+        }
+
     private suspend fun once(
         peerPin: String,
         operation: suspend (AndroidLanTrust) -> LanProgressImportResult,

@@ -13,6 +13,7 @@ class AndroidLanSyncSettingsSession private constructor(
     private val trust: AndroidLanTrust,
     private val library: LibraryLanProgressSync,
     private val enabledOnlineSources: suspend () -> Set<String>,
+    private val localManifest: () -> org.skepsun.kototoro.sync.lan.LanFileManifest? = { null },
 ) {
     class Peer internal constructor(internal val pin: String, internal val owner: AndroidLanSyncSettingsSession) {
         val label: String get() = pin.take(12)
@@ -45,6 +46,24 @@ class AndroidLanSyncSettingsSession private constructor(
         return transport(includeWorks)?.connect(pin, ipv4, port)
     }
 
+    suspend fun listenFull(peer: Peer, publish: (String, Int) -> Unit): LanProgressImportResult? {
+        val pin = checkedPin(peer)
+        return transport(true)?.listenFull(pin, localManifest, publish)
+    }
+
+    suspend fun findAndConnectFull(peer: Peer): LanProgressImportResult? {
+        val pin = checkedPin(peer)
+        return transport(true)?.findAndConnectFull(pin, localManifest)
+    }
+
+    suspend fun connectFull(peer: Peer, ipv4: String, port: Int): LanProgressImportResult? {
+        val pin = checkedPin(peer)
+        return transport(true)?.connectFull(pin, ipv4, port, localManifest)
+    }
+
+    fun loadManifest(peer: Peer): org.skepsun.kototoro.sync.lan.LanFileManifest? =
+        trust.loadManifest(checkedPin(peer))
+
     private fun checkedPin(peer: Peer): String {
         require(peer.owner === this) { "Peer belongs to a different foreground session" }
         return peer.pin
@@ -58,9 +77,10 @@ class AndroidLanSyncSettingsSession private constructor(
             context: Context,
             library: LibraryLanProgressSync,
             enabledOnlineSources: suspend () -> Set<String>,
+            localManifest: () -> org.skepsun.kototoro.sync.lan.LanFileManifest? = { null },
         ): AndroidLanSyncSettingsSession = withContext(Dispatchers.IO) {
             val app = context.applicationContext
-            AndroidLanSyncSettingsSession(app, AndroidLanTrust(app), library, enabledOnlineSources)
+            AndroidLanSyncSettingsSession(app, AndroidLanTrust(app), library, enabledOnlineSources, localManifest)
         }
     }
 }

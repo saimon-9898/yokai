@@ -30,6 +30,7 @@ import org.skepsun.kototoro.explore.data.ContentSourcesRepository
 import org.skepsun.kototoro.favourites.domain.FavouritesRepository
 import org.skepsun.kototoro.history.data.HistoryRepository
 import org.skepsun.kototoro.local.data.LocalStorageManager
+import org.skepsun.kototoro.local.data.index.LocalContentIndex
 import org.skepsun.kototoro.local.data.StorageContentKind
 import org.skepsun.kototoro.parsers.model.Content
 import org.skepsun.kototoro.parsers.model.ContentSource
@@ -104,6 +105,7 @@ class AiTools @Inject constructor(
     private val downloadScheduler: DownloadWorker.Scheduler,
     private val storageManager: LocalStorageManager,
     private val settings: AppSettings,
+    private val localContentIndex: LocalContentIndex,
 ) {
 
     fun definitions(): List<AiToolDef> = listOf(
@@ -133,7 +135,7 @@ class AiTools @Inject constructor(
             name = "get_reading_progress",
             description = "Get reading progress (last chapter/page/percent) for a library title by content_id.",
             inputSchema = schema(
-                "content_id" to prop("integer", "Library content id (from list_library/search results)"),
+                "content_id" to prop("string", "Library content id (from list_library/search results)"),
                 required = listOf("content_id")),
         ),
         AiToolDef(
@@ -155,7 +157,7 @@ class AiTools @Inject constructor(
             name = "get_details",
             description = "Get full details and chapter list for a title. Identify it by content_id (library) or by source_name + title (searches that source live) or source_name + url.",
             inputSchema = schema(
-                "content_id" to prop("integer", "Library content id"),
+                "content_id" to prop("string", "Library content id"),
                 "source_name" to prop("string", "Exact source name"),
                 "title" to prop("string", "Title to search for on that source"),
                 "url" to prop("string", "Content url on that source"),
@@ -165,7 +167,7 @@ class AiTools @Inject constructor(
             name = "add_to_favourites",
             description = "Add a title to the favourites library (default category). Identify it like get_details.",
             inputSchema = schema(
-                "content_id" to prop("integer", "Library content id"),
+                "content_id" to prop("string", "Library content id"),
                 "source_name" to prop("string", "Exact source name"),
                 "title" to prop("string", "Title to search for on that source"),
                 "url" to prop("string", "Content url on that source"),
@@ -176,7 +178,7 @@ class AiTools @Inject constructor(
             name = "remove_from_favourites",
             description = "Remove a title from the favourites library by content_id, or by title (searched in the library).",
             inputSchema = schema(
-                "content_id" to prop("integer", "Library content id"),
+                "content_id" to prop("string", "Library content id"),
                 "title" to prop("string", "Library title to remove"),
             ),
             write = true,
@@ -185,7 +187,7 @@ class AiTools @Inject constructor(
             name = "download_chapters",
             description = "Download chapters of a title in the background. Identify it like get_details. Select chapters with chapter_numbers (e.g. [1,2,3]) and/or from_number/to_number inclusive range, or chapter_ids; omit selectors to download all chapters (max 100).",
             inputSchema = schema(
-                "content_id" to prop("integer", "Library content id"),
+                "content_id" to prop("string", "Library content id"),
                 "source_name" to prop("string", "Exact source name"),
                 "title" to prop("string", "Title to search for on that source"),
                 "url" to prop("string", "Content url on that source"),
@@ -206,7 +208,7 @@ class AiTools @Inject constructor(
             name = "cancel_downloads",
             description = "Cancel running downloads: all of them, or only downloads of one title when content_id is given.",
             inputSchema = schema(
-                "content_id" to prop("integer", "Optional library content id to cancel only its downloads"),
+                "content_id" to prop("string", "Optional library content id to cancel only its downloads"),
             ),
             write = true,
         ),
@@ -247,7 +249,7 @@ class AiTools @Inject constructor(
     }.toString()
 
     private fun summaryJson(content: Content): JsonObject = buildJsonObject {
-        put("id", content.id)
+        put("id", content.id.toString())
         put("title", content.title)
         put("source", content.source.name)
         put("type", content.source.contentType.name)
@@ -267,7 +269,7 @@ class AiTools @Inject constructor(
         putJsonArray("chapters") {
             chapters.take(200).forEach { chapter ->
                 add(buildJsonObject {
-                    put("id", chapter.id)
+                    put("id", chapter.id.toString())
                     put("number", chapter.number.toDouble())
                     put("title", chapter.title)
                     chapter.volume.takeIf { it > 0 }?.let { put("volume", it) }
@@ -279,15 +281,16 @@ class AiTools @Inject constructor(
     private suspend fun readingProgress(args: JsonObject): String {
         val id = args.long("content_id") ?: throw AiToolException("content_id is required")
         val content = dataRepository.findContentById(id, withChapters = false)
+            ?: runCatchingCancellable { localContentIndex.get(id, withDetails = false)?.manga }.getOrNull()
             ?: throw AiToolException("No library title with content_id $id")
         val history = historyRepository.getOne(content)
             ?: return buildJsonObject {
-                put("content_id", id)
+                put("content_id", id.toString())
                 put("title", content.title)
                 put("progress", "none recorded")
             }.toString()
         return buildJsonObject {
-            put("content_id", id)
+            put("content_id", id.toString())
             put("title", content.title)
             put("chapter_id", history.chapterId)
             put("page", history.page)
@@ -351,6 +354,7 @@ class AiTools @Inject constructor(
     private suspend fun resolveContent(args: JsonObject): Content {
         args.long("content_id")?.let { id ->
             val stored = dataRepository.findContentById(id, withChapters = true)
+                ?: runCatchingCancellable { localContentIndex.get(id, withDetails = true)?.manga }.getOrNull()
                 ?: throw AiToolException("No library title with content_id $id")
             if (!stored.chapters.isNullOrEmpty()) return stored
             val source = findSource(stored.source.name)
@@ -411,7 +415,7 @@ class AiTools @Inject constructor(
                 ?: favouritesRepository.search(title, SearchKind.TITLE, 5).firstOrNull()?.id
         } ?: throw AiToolException("content_id or a library title is required")
         favouritesRepository.removeFromFavourites(listOf(id))
-        return buildJsonObject { put("removed", true); put("content_id", id) }.toString()
+        return buildJsonObject { put("removed", true); put("content_id", id.toString()) }.toString()
     }
 
     private suspend fun downloadChapters(args: JsonObject): String {
@@ -466,7 +470,7 @@ class AiTools @Inject constructor(
                 put("work_id", work.id.toString())
                 put("state", work.state.name)
                 if (mangaId != null) {
-                    put("content_id", mangaId)
+                    put("content_id", mangaId.toString())
                     val title = withTimeoutOrNull(2_000) {
                         dataRepository.findContentById(mangaId, withChapters = false)?.title
                     }
@@ -498,7 +502,7 @@ class AiTools @Inject constructor(
                 cancelled++
             }
         }
-        return buildJsonObject { put("cancelled", cancelled); put("content_id", contentId) }.toString()
+        return buildJsonObject { put("cancelled", cancelled); put("content_id", contentId.toString()) }.toString()
     }
 
     private suspend fun storageInfo(): String {

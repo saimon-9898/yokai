@@ -51,6 +51,7 @@ internal class LanPeerTrustStore(
             val current = read()
             if (peerFingerprint !in current) return false
             write(current - peerFingerprint)
+            forgetManifest(peerFingerprint)
             transfers.remove(peerFingerprint)
         }
         // Never hold the monitor across network shutdown or a coroutine callback.
@@ -63,6 +64,42 @@ internal class LanPeerTrustStore(
 
     @Synchronized
     fun pairedPins(): List<String> = read().sorted()
+
+    private fun manifestFile(peerFingerprint: String): Path {
+        require(isFingerprint(peerFingerprint))
+        return directory.resolve("manifest-$localFingerprint-$peerFingerprint.json")
+    }
+
+    @Synchronized
+    fun saveManifest(peerFingerprint: String, json: String) {
+        require(trustedFingerprint(peerFingerprint) != null) { "No existing LAN grant" }
+        Files.createDirectories(directory)
+        val staging = Files.createTempFile(directory, ".manifest-", ".tmp")
+        try {
+            Files.write(staging, json.encodeToByteArray())
+            Files.move(staging, manifestFile(peerFingerprint), ATOMIC_MOVE, REPLACE_EXISTING)
+        } finally {
+            Files.deleteIfExists(staging)
+        }
+    }
+
+    @Synchronized
+    fun loadManifest(peerFingerprint: String): String? {
+        require(isFingerprint(peerFingerprint))
+        if (trustedFingerprint(peerFingerprint) == null) return null
+        return try {
+            val bytes = Files.readAllBytes(manifestFile(peerFingerprint))
+            check(bytes.size <= 4096) { "Oversized LAN manifest" }
+            bytes.decodeToString(throwOnInvalidSequence = true)
+        } catch (_: NoSuchFileException) {
+            null
+        }
+    }
+
+    @Synchronized
+    fun forgetManifest(peerFingerprint: String) {
+        runCatching { Files.deleteIfExists(manifestFile(peerFingerprint)) }
+    }
 
     @Synchronized
     fun trustedFingerprint(peerFingerprint: String): ByteArray? {
@@ -133,6 +170,89 @@ internal class LanPeerTrustStore(
                         report = library.importBatches(packets, permitted)
                     })
                     report
+                }
+            } finally {
+                closeOnCancel.cancel()
+                synchronized(this@LanPeerTrustStore) {
+                    if (transfers[peerFingerprint] === transfer) transfers.remove(peerFingerprint)
+                }
+            }
+        }
+    }
+
+    /**
+     * Full v3 exchange: progress + categories/favourites/bookmarks + peer file-server manifest.
+     * Both sides must run the same protocol version.
+     */
+    suspend fun exchangeFull(
+        tcp: Socket,
+        localIdentity: Array<out KeyManager>,
+        peerFingerprint: String,
+        initiator: Boolean,
+        library: LibraryLanProgressSync,
+        enabledOnlineSources: suspend () -> Set<String>,
+        localManifest: () -> org.skepsun.kototoro.sync.lan.LanFileManifest?,
+        onManifest: (org.skepsun.kototoro.sync.lan.LanFileManifest) -> Unit,
+    ): LanProgressImportResult = tcp.use {
+        withContext(Dispatchers.IO) {
+            val transfer = Transfer(tcp, requireNotNull(currentCoroutineContext()[Job]))
+            synchronized(this@LanPeerTrustStore) {
+                check(trustedFingerprint(peerFingerprint) != null) { "No existing LAN grant" }
+                check(peerFingerprint !in transfers) { "A progress exchange is already active for this peer" }
+                transfers[peerFingerprint] = transfer
+            }
+            val closeOnCancel = launch(start = CoroutineStart.UNDISPATCHED) {
+                try {
+                    awaitCancellation()
+                } finally {
+                    runCatching { tcp.close() }
+                }
+            }
+            try {
+                authenticate(tcp, localIdentity, peerFingerprint, initiator).use { channel ->
+                    val sources = enabledOnlineSources().toSet()
+                    var progressReport = LanProgressImportResult(changed = 0)
+                    var libraryReport = LanProgressImportResult(changed = 0)
+                    var manifestReceived = false
+                    library.exchangeFull(
+                        channel = channel,
+                        initiator = initiator,
+                        manifestProvider = {
+                            requireGrant(peerFingerprint, transfer)
+                            localManifest()
+                        },
+                        onManifest = { manifest ->
+                            requireGrant(peerFingerprint, transfer)
+                            saveManifest(peerFingerprint, org.skepsun.kototoro.sync.lan.LanLibraryCodec.encodeManifest(manifest).decodeToString())
+                            manifestReceived = true
+                            onManifest(manifest)
+                        },
+                        exportProgress = {
+                            requireGrant(peerFingerprint, transfer)
+                            library.exportBatches(sources.intersect(enabledOnlineSources()))
+                        },
+                        applyProgress = { packets ->
+                            val permitted = sources.intersect(enabledOnlineSources())
+                            requireGrant(peerFingerprint, transfer)
+                            progressReport = library.importBatches(packets, permitted)
+                        },
+                        exportLibrary = {
+                            requireGrant(peerFingerprint, transfer)
+                            library.exportLibraryBatches(sources.intersect(enabledOnlineSources()))
+                        },
+                        applyLibrary = { packets ->
+                            val permitted = sources.intersect(enabledOnlineSources())
+                            requireGrant(peerFingerprint, transfer)
+                            libraryReport = library.importLibraryBatches(packets, permitted)
+                        },
+                    )
+                    progressReport.copy(
+                        categoriesChanged = libraryReport.categoriesChanged,
+                        favouritesChanged = libraryReport.favouritesChanged,
+                        bookmarksChanged = libraryReport.bookmarksChanged,
+                        addedWorks = progressReport.addedWorks + libraryReport.addedWorks,
+                        manifestReceived = manifestReceived,
+                    )
                 }
             } finally {
                 closeOnCancel.cancel()

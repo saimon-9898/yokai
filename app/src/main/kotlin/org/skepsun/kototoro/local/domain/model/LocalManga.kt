@@ -2,6 +2,8 @@ package org.skepsun.kototoro.local.domain.model
 
 import android.content.Context
 import android.net.Uri
+import android.os.Environment
+import android.provider.DocumentsContract
 import androidx.core.net.toFile
 import androidx.core.net.toUri
 import com.hippo.unifile.UniFile
@@ -88,8 +90,25 @@ internal fun UniFile.computeTreeSize(): Long {
         if (item.isDirectory) {
             item.listFiles().orEmpty().forEach(pending::addLast)
         } else {
-            size += item.length().coerceAtLeast(0L)
+            size += item.safeLength()
         }
     }
     return size
+}
+
+/**
+ * SAF-backed files can report length 0 through UniFile on some providers; fall back to the
+ * real file on the primary volume so storage screens don't show a 0 B library.
+ */
+private fun UniFile.safeLength(): Long {
+    val direct = length().coerceAtLeast(0L)
+    if (direct > 0L) return direct
+    val uri = this.uri
+    if (uri?.scheme != "content") return direct
+    val docId = runCatching { DocumentsContract.getDocumentId(uri) }.getOrNull() ?: return direct
+    if (!docId.startsWith("primary:")) return direct
+    val relativePath = docId.removePrefix("primary:")
+    return runCatching { File(Environment.getExternalStorageDirectory(), relativePath).length() }
+        .getOrDefault(0L)
+        .coerceAtLeast(0L)
 }

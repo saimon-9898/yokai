@@ -2,8 +2,11 @@ package org.skepsun.kototoro.core.image
 
 import android.os.SystemClock
 import android.util.Log
+import android.content.Context
+import android.net.Uri
 import coil3.ImageLoader
 import coil3.Uri as CoilUri
+import coil3.toAndroidUri
 import coil3.decode.DataSource
 import coil3.decode.ImageSource
 import coil3.disk.DiskCache
@@ -15,16 +18,26 @@ import coil3.network.NetworkHeaders
 import coil3.network.NetworkResponse
 import coil3.network.NetworkResponseBody
 import coil3.request.Options
+import dagger.hilt.android.qualifiers.ApplicationContext
 import eu.kanade.tachiyomi.network.await
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okio.buffer
+import okio.source
 import okhttp3.Headers
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.skepsun.kototoro.core.model.unwrap
 import org.skepsun.kototoro.core.parser.ContentRepository
+import org.skepsun.kototoro.core.util.MimeTypes
 import org.skepsun.kototoro.core.parser.getAvailableRepositoryOrNull
 import org.skepsun.kototoro.core.util.ext.mangaSourceKey
 import org.skepsun.kototoro.core.util.ext.toMimeTypeOrNull
+import java.io.File
+import java.io.FileInputStream
+import java.io.IOException
+import java.io.InputStream
 import javax.inject.Inject
 
 class ContentCoverFetcher(
@@ -211,6 +224,7 @@ class ContentCoverFetcher(
     class Factory @Inject constructor(
         private val mangaRepositoryFactory: ContentRepository.Factory,
         private val fetchCoordinator: ContentCoverFetchCoordinator,
+        @ApplicationContext private val context: Context,
     ) : Fetcher.Factory<CoilUri> {
 
         /**
@@ -220,6 +234,16 @@ class ContentCoverFetcher(
          */
         override fun create(data: CoilUri, options: Options, imageLoader: ImageLoader): Fetcher? {
             val scheme = data.scheme
+            if (scheme == "content" || scheme == "file") {
+                // Local covers (SAF/file image files): read the bytes directly. Fragment-bearing
+                // URIs are zip-entry page URIs and stay with CbzFetcher; non-image extensions
+                // stay with the other fetchers.
+                val androidUri = data.toAndroidUri()
+                if (!androidUri.fragment.isNullOrEmpty()) return null
+                val extension = androidUri.path.orEmpty().substringAfterLast('.', "").lowercase()
+                if (extension !in IMAGE_EXTENSIONS) return null
+                return LocalUriCoverFetcher(androidUri, options, context)
+            }
             if (scheme != "http" && scheme != "https") {
                 return null
             }
@@ -249,3 +273,36 @@ class ContentCoverFetcher(
         }
     }
 }
+
+/**
+ * Reads a local cover image file (SAF `content://` or `file://`) through the [ContentResolver].
+ * Without this, local covers fall through every fetcher (the network cover fetcher only accepts
+ * http/https) and lists show placeholders even though the image files exist in the storage tree.
+ */
+private class LocalUriCoverFetcher(
+    private val uri: Uri,
+    private val options: Options,
+    private val context: Context,
+) : Fetcher {
+
+    override suspend fun fetch(): FetchResult = withContext(Dispatchers.IO) {
+        val stream: InputStream = if (uri.scheme == "file") {
+            FileInputStream(File(requireNotNull(uri.path) { "File uri path is null: $uri" }))
+        } else {
+            context.contentResolver.openInputStream(uri)
+                ?: throw IOException("Unable to open $uri")
+        }
+        val mimeType = runCatching { context.contentResolver.getType(uri) }.getOrNull()
+            ?.toMimeTypeOrNull()?.toString()
+            ?: MimeTypes.getMimeTypeFromExtension(uri.path.orEmpty().substringAfterLast('.', ""))?.toString()
+        SourceFetchResult(
+            source = ImageSource(stream.source().buffer(), options.fileSystem),
+            mimeType = mimeType,
+            dataSource = DataSource.DISK,
+        )
+    }
+}
+
+private val IMAGE_EXTENSIONS = setOf(
+    "jpg", "jpeg", "png", "webp", "gif", "bmp", "avif", "svg", "heic", "heif", "jxl",
+)

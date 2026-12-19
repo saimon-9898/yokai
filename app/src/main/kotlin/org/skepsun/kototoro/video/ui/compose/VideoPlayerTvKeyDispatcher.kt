@@ -47,7 +47,13 @@ internal class VideoPlayerTvKeyDispatcher {
                 DispatchResult.DELEGATE to null
             } else {
                 val canRepeat = previous == VideoPlayerTvKeyAction.SEEK_BACKWARD ||
-                    previous == VideoPlayerTvKeyAction.SEEK_FORWARD
+                    previous == VideoPlayerTvKeyAction.SEEK_FORWARD ||
+                    previous == VideoPlayerTvKeyAction.SEEK_BACKWARD_10 ||
+                    previous == VideoPlayerTvKeyAction.SEEK_FORWARD_10 ||
+                    previous == VideoPlayerTvKeyAction.SEEK_BACKWARD_15 ||
+                    previous == VideoPlayerTvKeyAction.SEEK_FORWARD_15 ||
+                    previous == VideoPlayerTvKeyAction.SEEK_BACKWARD_30 ||
+                    previous == VideoPlayerTvKeyAction.SEEK_FORWARD_30
                 if (canRepeat) {
                     DispatchResult.EXECUTE_ACTION to previous
                 } else {

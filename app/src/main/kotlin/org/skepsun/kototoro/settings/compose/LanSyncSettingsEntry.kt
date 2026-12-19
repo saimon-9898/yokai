@@ -66,13 +66,36 @@ import org.skepsun.kototoro.core.parser.ParserContentRepository
 import org.skepsun.kototoro.core.parser.kotatsu.KotatsuParserRepository
 import org.skepsun.kototoro.explore.data.ContentSourcesRepository
 import org.skepsun.kototoro.extensions.runtime.tachiyomi.TachiyomiXSourceAdapter
+import org.skepsun.kototoro.local.data.LocalContentShareServer
 import org.skepsun.kototoro.parsers.model.ContentSource
+import org.skepsun.kototoro.sync.lan.LanFileManifest
+import android.os.Build
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import java.net.HttpURLConnection
+import java.net.URL
+
+private suspend fun loadPhoneManifestTitles(manifest: LanFileManifest): List<String> = withContext(Dispatchers.IO) {
+    runCatching {
+        val url = URL("http://${manifest.host}:${manifest.port}/v1/manifest?token=${manifest.token}")
+        val conn = (url.openConnection() as HttpURLConnection).apply {
+            connectTimeout = 3000
+            readTimeout = 5000
+        }
+        conn.inputStream.bufferedReader().use { reader ->
+            val arr = JSONArray(reader.readText())
+            (0 until minOf(arr.length(), 50)).map { i -> arr.getJSONObject(i).optString("title") }
+        }
+    }.getOrDefault(emptyList())
+}
 
 @HiltViewModel
 internal class LanSyncSettingsViewModel @Inject constructor(
     private val database: MangaDatabase,
     private val sources: ContentSourcesRepository,
     private val factory: ContentRepositoryFactory,
+    private val localShareServer: LocalContentShareServer,
 ) : ViewModel() {
     suspend fun open(context: Context): AndroidLanSyncSettingsSession {
         // Reuse the local catalog snapshot refreshed by the transport immediately before apply.
@@ -92,10 +115,26 @@ internal class LanSyncSettingsViewModel @Inject constructor(
                 }
             }
         }
-        return AndroidLanSyncSettingsSession.open(context, library) {
-            enabled = sources.getEnabledSources().filterNot { it.isLocal }.groupBy { it.name }
-            enabled.keys
-        }
+        return AndroidLanSyncSettingsSession.open(
+            context = context,
+            library = library,
+            enabledOnlineSources = {
+                enabled = sources.getEnabledSources().filterNot { it.isLocal }.groupBy { it.name }
+                enabled.keys
+            },
+            localManifest = {
+                runCatching {
+                    val port = localShareServer.ensureStarted()
+                    val endpoint = localShareServer.endpoint() ?: return@runCatching null
+                    LanFileManifest(
+                        deviceName = Build.MODEL ?: "Kototoro",
+                        host = endpoint.first,
+                        port = port,
+                        token = localShareServer.currentToken,
+                    )
+                }.getOrNull()
+            },
+        )
     }
 }
 
@@ -212,6 +251,12 @@ private fun LanSyncDialog(onClose: () -> Unit, viewModel: LanSyncSettingsViewMod
                     if (it.skipped > 0) {
                         Text(stringResource(R.string.lan_sync_unmatched, it.missingWork, it.unavailableSource, it.ambiguousWork))
                     }
+                    if (it.categoriesChanged > 0 || it.favouritesChanged > 0 || it.bookmarksChanged > 0) {
+                        Text("Library: ${it.categoriesChanged} categories, ${it.favouritesChanged} favourites, ${it.bookmarksChanged} bookmarks")
+                    }
+                    if (it.manifestReceived) {
+                        Text("Phone storage link received. Open Local storage to browse phone downloads.")
+                    }
                 }
                 message?.let { Text(stringResource(it)) }
                 when {
@@ -275,22 +320,37 @@ private fun LanSyncDialog(onClose: () -> Unit, viewModel: LanSyncSettingsViewMod
                         val validPort = port.toIntOrNull()?.takeIf { it in 1..65535 }
                         Button(enabled = address.isNotBlank() && validPort != null, onClick = {
                             val host = address
-                            if (validPort != null) runStep(needsNetwork = true) { completed(active.connect(peer, host, validPort, includeWorks)) }
+                            if (validPort != null) runStep(needsNetwork = true) { completed(active.connectFull(peer, host, validPort)) }
                         }) { Text(stringResource(R.string.lan_sync_connect_now)) }
                     }
                     else -> {
                         Text(stringResource(R.string.lan_sync_peer, peer.label), style = MaterialTheme.typography.titleMedium)
+                        val manifest = remember(peer, report) { session?.loadManifest(peer) }
+                        if (manifest != null) {
+                            Text("Phone downloads linked: ${manifest.deviceName} (${manifest.host}:${manifest.port})", style = MaterialTheme.typography.bodySmall)
+                            var phoneItems by remember(manifest) { mutableStateOf<List<String>>(emptyList()) }
+                            LaunchedEffect(manifest) { phoneItems = loadPhoneManifestTitles(manifest) }
+                            if (phoneItems.isNotEmpty()) {
+                                Text("Phone local storage (${phoneItems.size} shown):", style = MaterialTheme.typography.bodyMedium)
+                                phoneItems.take(20).forEach { title ->
+                                    Text("• $title", style = MaterialTheme.typography.bodySmall)
+                                }
+                                Text("Content streams from phone over Wi-Fi when opened on linked device.", style = MaterialTheme.typography.bodySmall)
+                            } else {
+                                Text("Sync while both devices are on the same Wi-Fi to load phone downloads.", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
                         if (canDiscover) {
                             Text(stringResource(R.string.lan_sync_steps), style = MaterialTheme.typography.bodyMedium)
                             Button(modifier = first.fillMaxWidth(), onClick = {
                                 action = SyncAction.Find
-                                runStep(needsNetwork = true) { completed(active.findAndConnect(peer, includeWorks)) }
+                                runStep(needsNetwork = true) { completed(active.findAndConnectFull(peer)) }
                             }) { Text(stringResource(R.string.lan_sync_find)) }
                         }
                         OutlinedButton(modifier = (if (canDiscover) Modifier else first).fillMaxWidth(), onClick = {
                             action = SyncAction.Wait
                             runStep(needsNetwork = true) {
-                                completed(active.listen(peer, includeWorks) { host, port -> listening = host to port })
+                                completed(active.listenFull(peer) { host, port -> listening = host to port })
                             }
                         }) { Text(stringResource(if (canDiscover) R.string.lan_sync_ready else R.string.lan_sync_listen)) }
                         TextButton(onClick = { action = SyncAction.Connect }) {

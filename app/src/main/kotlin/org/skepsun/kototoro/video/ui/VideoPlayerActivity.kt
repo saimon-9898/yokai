@@ -1289,6 +1289,12 @@ class VideoPlayerActivity : BaseComposeFullscreenActivity(), ReaderNavigationCal
                     VideoPlayerTvKeyAction.TOGGLE_PLAYBACK -> onComposePlayerAction(VideoPlayerAction.TogglePlayback)
                     VideoPlayerTvKeyAction.SEEK_BACKWARD -> seekFromTvRemote(-quickTapBackMs)
                     VideoPlayerTvKeyAction.SEEK_FORWARD -> seekFromTvRemote(quickTapJumpMs)
+                    VideoPlayerTvKeyAction.SEEK_BACKWARD_10 -> seekFromTvRemote(-10_000L)
+                    VideoPlayerTvKeyAction.SEEK_FORWARD_10 -> seekFromTvRemote(10_000L)
+                    VideoPlayerTvKeyAction.SEEK_BACKWARD_15 -> seekFromTvRemote(-15_000L)
+                    VideoPlayerTvKeyAction.SEEK_FORWARD_15 -> seekFromTvRemote(15_000L)
+                    VideoPlayerTvKeyAction.SEEK_BACKWARD_30 -> seekFromTvRemote(-30_000L)
+                    VideoPlayerTvKeyAction.SEEK_FORWARD_30 -> seekFromTvRemote(30_000L)
                     VideoPlayerTvKeyAction.CONSUME,
                     VideoPlayerTvKeyAction.PASS_TO_FOCUS,
                     null -> Unit

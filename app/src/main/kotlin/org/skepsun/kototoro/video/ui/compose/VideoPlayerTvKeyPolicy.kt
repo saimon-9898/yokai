@@ -19,6 +19,12 @@ internal enum class VideoPlayerTvKeyAction {
     NEXT_CHAPTER,
     SEEK_BACKWARD,
     SEEK_FORWARD,
+    SEEK_BACKWARD_10,
+    SEEK_FORWARD_10,
+    SEEK_BACKWARD_15,
+    SEEK_FORWARD_15,
+    SEEK_BACKWARD_30,
+    SEEK_FORWARD_30,
     CONSUME,
 }
 
@@ -56,6 +62,19 @@ internal fun resolveVideoPlayerTvKeyAction(
 
         KeyEvent.KEYCODE_MEDIA_REWIND -> VideoPlayerTvKeyAction.SEEK_BACKWARD
         KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> VideoPlayerTvKeyAction.SEEK_FORWARD
+
+        // Explicit 10/15/30s seeks for TV remotes (color keys / media step keys).
+        // These work both when controls are hidden and visible (they are direct commands).
+        KeyEvent.KEYCODE_PROG_RED,
+        KeyEvent.KEYCODE_MEDIA_STEP_BACKWARD,
+        -> VideoPlayerTvKeyAction.SEEK_BACKWARD_10
+        KeyEvent.KEYCODE_PROG_GREEN,
+        KeyEvent.KEYCODE_MEDIA_STEP_FORWARD,
+        -> VideoPlayerTvKeyAction.SEEK_FORWARD_10
+        KeyEvent.KEYCODE_PROG_YELLOW -> VideoPlayerTvKeyAction.SEEK_BACKWARD_15
+        KeyEvent.KEYCODE_PROG_BLUE -> VideoPlayerTvKeyAction.SEEK_FORWARD_15
+        KeyEvent.KEYCODE_CHANNEL_DOWN -> VideoPlayerTvKeyAction.SEEK_BACKWARD_30
+        KeyEvent.KEYCODE_CHANNEL_UP -> VideoPlayerTvKeyAction.SEEK_FORWARD_30
 
         KeyEvent.KEYCODE_DPAD_LEFT -> if (controlsVisible && !screenLocked) {
             VideoPlayerTvKeyAction.PASS_TO_FOCUS

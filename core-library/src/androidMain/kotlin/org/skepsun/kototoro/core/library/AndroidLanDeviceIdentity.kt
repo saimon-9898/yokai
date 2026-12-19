@@ -103,6 +103,11 @@ internal class AndroidLanTrust(context: Context, alias: String? = null) {
     suspend fun authenticate(tcp: Socket, peerFingerprint: String, initiator: Boolean): TlsLanProgressChannel =
         trust.authenticate(tcp, arrayOf(keyManager), peerFingerprint, initiator)
 
+    fun loadManifest(peerFingerprint: String): org.skepsun.kototoro.sync.lan.LanFileManifest? =
+        trust.loadManifest(peerFingerprint)?.let {
+            runCatching { org.skepsun.kototoro.sync.lan.LanLibraryCodec.decodeManifest(it.encodeToByteArray()) }.getOrNull()
+        }
+
     suspend fun exchangeProgress(
         tcp: Socket,
         peerFingerprint: String,
@@ -110,6 +115,16 @@ internal class AndroidLanTrust(context: Context, alias: String? = null) {
         library: LibraryLanProgressSync,
         enabledOnlineSources: suspend () -> Set<String>,
     ) = trust.exchangeProgress(tcp, arrayOf(keyManager), peerFingerprint, initiator, library, enabledOnlineSources)
+
+    suspend fun exchangeFull(
+        tcp: Socket,
+        peerFingerprint: String,
+        initiator: Boolean,
+        library: LibraryLanProgressSync,
+        enabledOnlineSources: suspend () -> Set<String>,
+        localManifest: () -> org.skepsun.kototoro.sync.lan.LanFileManifest?,
+        onManifest: (org.skepsun.kototoro.sync.lan.LanFileManifest) -> Unit = {},
+    ) = trust.exchangeFull(tcp, arrayOf(keyManager), peerFingerprint, initiator, library, enabledOnlineSources, localManifest, onManifest)
 
     private companion object {
         val defaultStores = mutableMapOf<Pair<java.nio.file.Path, String>, LanPeerTrustStore>()
