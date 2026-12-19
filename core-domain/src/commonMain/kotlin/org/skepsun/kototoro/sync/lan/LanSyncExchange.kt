@@ -11,7 +11,7 @@ import kotlinx.coroutines.withTimeout
  */
 object LanSyncExchange {
     const val VERSION = 3
-    private const val EXCHANGE_TIMEOUT_MS = 45_000L
+    private const val EXCHANGE_TIMEOUT_MS = 180_000L
     private val NO_MANIFEST = byteArrayOf(0)
 
     suspend fun exchange(

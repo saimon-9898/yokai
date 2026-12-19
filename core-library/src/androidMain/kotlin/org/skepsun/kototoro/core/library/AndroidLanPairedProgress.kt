@@ -206,7 +206,7 @@ internal class AndroidLanPairedProgress(
     ): LanProgressImportResult {
         check(active.tryLock()) { "Another LAN data operation is active" }
         try {
-            return withTimeout(90_000) {
+            return withTimeout(240_000) {
                 val trust = withContext(Dispatchers.IO) {
                     AndroidLanTrust(appContext).also { check(it.isPaired(peerPin)) { "No existing LAN grant" } }
                 }

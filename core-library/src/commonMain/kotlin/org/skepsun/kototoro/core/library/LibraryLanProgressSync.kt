@@ -155,15 +155,42 @@ class LibraryLanProgressSync private constructor(
                 )
             }
         }.distinctBy { it.publicUrl to it.pageId }
-        val batch = LanLibraryBatch(
-            version = LanLibraryBatch.CURRENT_VERSION,
-            categories = catEntries,
-            favourites = favEntries,
-            bookmarks = bmEntries,
-        )
-        // Single batch is fine for typical libraries; chunk if needed.
-        val bytes = LanLibraryCodec.encode(batch, includeWorks)
-        return if (bytes.isEmpty()) emptyList() else listOf(bytes)
+        // Chunked export: each batch must stay under LanLibraryCodec.MAX_BYTES; oversized
+        // groups are split recursively so large libraries never abort the whole exchange.
+        val out = ArrayList<ByteArray>()
+        fun encodeChunk(cats: List<LanCategoryEntry>, favs: List<LanFavouriteEntry>, bms: List<LanBookmarkEntry>) {
+            val batch = LanLibraryBatch(LanLibraryBatch.CURRENT_VERSION, cats, favs, bms)
+            try {
+                out += LanLibraryCodec.encode(batch, includeWorks)
+            } catch (e: IllegalArgumentException) {
+                val total = favs.size + bms.size
+                if (total <= 1) throw e
+                if (favs.size >= bms.size && favs.size > 1) {
+                    val half = favs.size / 2
+                    encodeChunk(cats, favs.subList(0, half), bms)
+                    encodeChunk(emptyList(), favs.subList(half, favs.size), emptyList())
+                } else {
+                    val half = bms.size / 2
+                    encodeChunk(cats, favs, bms.subList(0, half))
+                    encodeChunk(emptyList(), emptyList(), bms.subList(half, bms.size))
+                }
+            }
+        }
+        val favChunks = favEntries.chunked(100)
+        val bmChunks = bmEntries.chunked(100)
+        val pairs = maxOf(favChunks.size, bmChunks.size)
+        if (pairs == 0) {
+            encodeChunk(catEntries, emptyList(), emptyList())
+        } else {
+            for (i in 0 until pairs) {
+                encodeChunk(
+                    if (i == 0) catEntries else emptyList(),
+                    favChunks.getOrElse(i) { emptyList() },
+                    bmChunks.getOrElse(i) { emptyList() },
+                )
+            }
+        }
+        return out
     }
 
     suspend fun importLibraryBatches(payloads: List<ByteArray>, configuredOnlineSources: Set<String>): LanProgressImportResult {

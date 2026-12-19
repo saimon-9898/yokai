@@ -115,6 +115,7 @@ internal class LanSyncSettingsViewModel @Inject constructor(
                 }
             }
         }
+        withContext(Dispatchers.IO) { runCatching { localShareServer.ensureStarted() } }
         return AndroidLanSyncSettingsSession.open(
             context = context,
             library = library,

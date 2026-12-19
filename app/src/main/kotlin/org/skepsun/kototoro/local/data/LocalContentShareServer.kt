@@ -37,7 +37,18 @@ class LocalContentShareServer @Inject constructor(
 ) {
     private val lock = Any()
     @Volatile private var server: Server? = null
-    @Volatile private var token: String = generateToken()
+    @Volatile private var token: String = loadOrCreateToken()
+
+    // Persisted so a manifest exchanged during sync stays valid across app restarts;
+    // the preferred fixed port below keeps the advertised endpoint stable too.
+    private fun loadOrCreateToken(): String {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val saved = prefs.getString(KEY_TOKEN, null)
+        if (saved != null && TOKEN_PATTERN.matches(saved)) return saved
+        val created = generateToken()
+        prefs.edit().putString(KEY_TOKEN, created).apply()
+        return created
+    }
 
     val currentToken: String get() = token
     val isRunning: Boolean get() = server != null
@@ -46,8 +57,23 @@ class LocalContentShareServer @Inject constructor(
         server?.let { return it.listeningPort }
         val ip = NetworkUtils.getWifiIpAddress(context)
             ?: throw IllegalStateException("No LAN address")
-        val http = Server(ip)
-        http.start(NanoHTTPD.SOCKET_READ_TIMEOUT, false)
+        var http: Server? = null
+        var lastError: Exception? = null
+        for (port in PREFERRED_PORTS) {
+            try {
+                val candidate = Server(ip, port)
+                candidate.start(NanoHTTPD.SOCKET_READ_TIMEOUT, false)
+                http = candidate
+                break
+            } catch (e: Exception) {
+                lastError = e
+            }
+        }
+        if (http == null) {
+            val fallback = Server(ip, 0)
+            fallback.start(NanoHTTPD.SOCKET_READ_TIMEOUT, false)
+            http = fallback
+        }
         server = http
         startSsdp(ip, http.listeningPort)
         Log.i(TAG, "Local content share server started on $ip:${http.listeningPort}")
@@ -62,6 +88,8 @@ class LocalContentShareServer @Inject constructor(
 
     fun rotateToken(): String = synchronized(lock) {
         token = generateToken()
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().putString(KEY_TOKEN, token).apply()
         token
     }
 
@@ -132,7 +160,7 @@ class LocalContentShareServer @Inject constructor(
         return provided != null && constantTimeEquals(provided, token)
     }
 
-    private inner class Server(val hostName: String) : NanoHTTPD(hostName, 0) {
+    private inner class Server(val hostName: String, port: Int = 0) : NanoHTTPD(hostName, port) {
         override fun serve(session: NanoHTTPD.IHTTPSession): NanoHTTPD.Response {
             if (session.uri.startsWith("/dlna/")) {
                 val body = if (session.method == NanoHTTPD.Method.POST) {
@@ -650,6 +678,10 @@ class LocalContentShareServer @Inject constructor(
 
     companion object {
         private const val TAG = "LocalShareServer"
+        private const val PREFS_NAME = "local_share_server"
+        private const val KEY_TOKEN = "token"
+        private val TOKEN_PATTERN = Regex("[0-9a-f]{64}")
+        private val PREFERRED_PORTS = 41801..41810
         private fun generateToken(): String {
             val bytes = ByteArray(32)
             SecureRandom().nextBytes(bytes)
