@@ -47,7 +47,9 @@ if (lanPairingNativeArtifact != null && !lanPairingExperimental && !lanSyncRelea
 if (lanSyncRelease && lanPairingNativeArtifact == null) {
 	throw new GradleException('kototoroLanSyncRelease requires a verified Android LAN pairing artifact')
 }
-def activeAbiFilters = requestedAbi ? [requestedAbi] : (debugOnlyAbiBuild ? ['arm64-v8a'] : allAbiFilters)
+def universalApkBuild = providers.gradleProperty('kototoroUniversal').getOrElse('false') == 'true'
+// TV workflow universal build: all ABI filters + a universal (multi-ABI) APK in one file.
+def activeAbiFilters = universalApkBuild ? allAbiFilters : (requestedAbi ? [requestedAbi] : (debugOnlyAbiBuild ? ['arm64-v8a'] : allAbiFilters))
 
 android {
 	// Phase B: Compose 1.12 requires compileSdk 37; targetSdk stays 36
@@ -157,7 +159,7 @@ android {
 			enable = true
 			reset()
 			include(*activeAbiFilters)
-			universalApk = !debugOnlyAbiBuild
+			universalApk = universalApkBuild || !debugOnlyAbiBuild
 		}
 	}
 	buildFeatures {

@@ -11,6 +11,7 @@ on:
         options:
           - armeabi-v7a
           - arm64-v8a
+          - universal
 
 jobs:
   build:
@@ -71,7 +72,7 @@ jobs:
         echo "LAN_PAIRING_PROPS=-PkototoroLanPairingExperimental=true -PkototoroLanPairingNativeArtifact=$PWD/build/lan/pake-android" >> "$GITHUB_ENV"
 
     - name: Compile app
-      run: ./gradlew :app:compileDebugKotlin --no-daemon --stacktrace --no-parallel --max-workers=1 -Dorg.gradle.jvmargs=-Xmx3g -Dkotlin.daemon.jvmargs=-Xmx4g -PkototoroAbi=${{ inputs.abi }} $LAN_PAIRING_PROPS
+      run: ./gradlew :app:compileDebugKotlin --no-daemon --stacktrace --no-parallel --max-workers=1 -Dorg.gradle.jvmargs=-Xmx3g -Dkotlin.daemon.jvmargs=-Xmx4g -PkototoroAbi=${{ inputs.abi }} $LAN_PAIRING_PROPS ${{ inputs.abi == 'universal' && '-PkototoroUniversal=true -PkototoroAbi=' || '' }}
 
     - name: Free compiler daemons before packaging
       run: |
@@ -81,7 +82,7 @@ jobs:
         free -h
 
     - name: Build Debug APK
-      run: ./gradlew assembleDebug --no-daemon --stacktrace --no-parallel --max-workers=1 -Dorg.gradle.jvmargs=-Xmx3g -Dkotlin.daemon.jvmargs=-Xmx3g -PkototoroAbi=${{ inputs.abi }} $LAN_PAIRING_PROPS
+      run: ./gradlew assembleDebug --no-daemon --stacktrace --no-parallel --max-workers=1 -Dorg.gradle.jvmargs=-Xmx3g -Dkotlin.daemon.jvmargs=-Xmx3g -PkototoroAbi=${{ inputs.abi }} $LAN_PAIRING_PROPS ${{ inputs.abi == 'universal' && '-PkototoroUniversal=true -PkototoroAbi=' || '' }}
 
     - name: List APK outputs
       run: find app/build/outputs/apk -name "*.apk" -type f
@@ -91,7 +92,7 @@ jobs:
       uses: actions/upload-artifact@v6
       with:
         name: Yokai-tv-debug-${{ inputs.abi }}
-        path: app/build/outputs/apk/debug/*${{ inputs.abi }}*.apk
+        path: ${{ inputs.abi == 'universal' && 'app/build/outputs/apk/debug/app-universal-debug.apk' || format('app/build/outputs/apk/debug/*{0}*.apk', inputs.abi) }}
         if-no-files-found: error
 
     - name: Publish APK as release asset
@@ -99,7 +100,7 @@ jobs:
         GH_TOKEN: ${{ github.token }}
       run: |
         TAG="tv-debug-${{ inputs.abi }}-$(date -u +%Y%m%d-%H%M%S)"
-        gh release create "$TAG" app/build/outputs/apk/debug/*${{ inputs.abi }}*.apk \
+        gh release create "$TAG" ${{ inputs.abi == 'universal' && 'app/build/outputs/apk/debug/app-universal-debug.apk' || format('app/build/outputs/apk/debug/*{0}*.apk', inputs.abi) }} \
           --title "Yokai TV debug ${{ inputs.abi }} $TAG" \
           --notes "Debug TV build (${{ inputs.abi }}) of Yokai (commit ${{ github.sha }}). Includes TV remote 10/15/30s seek support and LAN TV-phone link: pair from phone, then Local storage shows phone downloads streamed over Wi-Fi (DLNA MediaServer on phone)." \
           --prerelease
