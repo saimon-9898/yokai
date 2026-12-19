@@ -91,7 +91,9 @@ class VideoFrameFetcher(
             val bitmap = runCatchingCancellable {
                 runInterruptible(Dispatchers.IO) {
                     // An embedded cover (MP4 covr, Matroska cover attachment) beats any frame of the video.
-                    (if (preferEmbeddedCover) embeddedCover(context, uri) else null) ?: extractFrame(context, uri)
+                    (if (preferEmbeddedCover) embeddedCover(context, uri) else null)
+                        ?: extractFrame(context, uri)
+                        ?: extractFrameFromDirectory(context, uri)
                 }
             }.onFailure { it.printStackTraceDebug() }.getOrNull() ?: return null
             return runCatchingCancellable {
@@ -138,6 +140,54 @@ class VideoFrameFetcher(
                 } ?: "0:0"
             }
         }.getOrDefault("0:0")
+
+        private fun extractFrameFromDirectory(context: Context, uri: Uri): Bitmap? {
+            val child = firstVideoChild(context, uri) ?: return null
+            return embeddedCover(context, child) ?: extractFrame(context, child)
+        }
+
+        private fun firstVideoChild(context: Context, uri: Uri): Uri? {
+            if (uri.scheme == "file" || uri.scheme == null) {
+                val dir = File(requireNotNull(uri.path ?: uri.toString()))
+                if (!dir.isDirectory) return null
+                val first = dir.listFiles()?.sortedBy { it.name.lowercase() }?.firstOrNull { it.isFile && isVideoName(it.name) }
+                return first?.let(Uri::fromFile)
+            }
+            return runCatching {
+                val docId = runCatching { DocumentsContract.getDocumentId(uri) }.getOrNull()
+                    ?: runCatching { DocumentsContract.getTreeDocumentId(uri) }.getOrNull()
+                    ?: return null
+                val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(uri, docId)
+                val projection = arrayOf(
+                    DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                    DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                    DocumentsContract.Document.COLUMN_MIME_TYPE,
+                )
+                context.contentResolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
+                    val idCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                    val nameCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                    val mimeCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+                    while (cursor.moveToNext()) {
+                        val name = if (nameCol >= 0) cursor.getString(nameCol).orEmpty() else ""
+                        val mime = if (mimeCol >= 0) cursor.getString(mimeCol).orEmpty() else ""
+                        val isVideo = mime.startsWith("video/") || isVideoName(name)
+                        if (!isVideo) continue
+                        val childId = if (idCol >= 0) cursor.getString(idCol) else continue
+                        return DocumentsContract.buildDocumentUriUsingTree(uri, childId)
+                    }
+                }
+                null
+            }.getOrNull()
+        }
+
+        private fun isVideoName(name: String): Boolean {
+            val ext = name.substringAfterLast('.', "").lowercase()
+            return ext in VIDEO_EXTENSIONS
+        }
+
+        private val VIDEO_EXTENSIONS = setOf(
+            "mp4", "mkv", "webm", "avi", "mov", "m4v", "3gp", "ts", "m2ts", "flv", "wmv"
+        )
 
         internal fun extractFrame(context: Context, uri: Uri): Bitmap? {
             val retriever = MediaMetadataRetriever()
