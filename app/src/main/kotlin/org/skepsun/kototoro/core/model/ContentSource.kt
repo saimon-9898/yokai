@@ -50,6 +50,12 @@ data object LinkedPhoneSource : ContentSource {
     override val contentType = ContentType.MANGA
 }
 
+data object LinkedPhoneVideoSource : ContentSource {
+    override val name = "LINKED_PHONE_VIDEO"
+    override val locale = ""
+    override val contentType = ContentType.VIDEO
+}
+
 data object UnknownContentSource : ContentSource {
     override val name = "UNKNOWN"
     override val locale = ""
@@ -72,6 +78,7 @@ fun ContentSource(name: String?, fallbackContentType: ContentType?): ContentSour
     LocalVideoSource.name -> return LocalVideoSource
     TestContentSource.name -> return TestContentSource
     LinkedPhoneSource.name -> return LinkedPhoneSource
+    LinkedPhoneVideoSource.name -> return LinkedPhoneVideoSource
     }
     if (name.startsWith("content:")) {
         val parts = name.substringAfter(':').splitTwoParts('/') ?: return UnknownContentSource

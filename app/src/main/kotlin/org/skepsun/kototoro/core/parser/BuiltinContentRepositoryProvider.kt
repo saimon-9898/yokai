@@ -4,6 +4,7 @@ import org.skepsun.kototoro.core.model.LocalMangaSource
 import org.skepsun.kototoro.core.model.LocalNovelSource
 import org.skepsun.kototoro.core.model.LocalVideoSource
 import org.skepsun.kototoro.core.model.LinkedPhoneSource
+import org.skepsun.kototoro.core.model.LinkedPhoneVideoSource
 import org.skepsun.kototoro.core.model.UnknownContentSource
 import org.skepsun.kototoro.local.data.LinkedPhoneRepository
 import org.skepsun.kototoro.local.data.LocalMangaRepository
@@ -18,7 +19,7 @@ class BuiltinContentRepositoryProvider @Inject constructor(
 ) : ContentRepositoryProvider {
 
     override fun supports(source: ContentSource): Boolean {
-        return source == LocalMangaSource || source == LocalNovelSource || source == LocalVideoSource || source == LinkedPhoneSource || source == UnknownContentSource
+        return source == LocalMangaSource || source == LocalNovelSource || source == LocalVideoSource || source == LinkedPhoneSource || source == LinkedPhoneVideoSource || source == UnknownContentSource
     }
 
     override fun create(source: ContentSource): ContentRepository? {
@@ -26,7 +27,7 @@ class BuiltinContentRepositoryProvider @Inject constructor(
             LocalMangaSource -> localMangaRepository
             LocalNovelSource -> localNovelRepository
             LocalVideoSource -> localMangaRepository
-            LinkedPhoneSource -> linkedPhoneRepository
+            LinkedPhoneSource, LinkedPhoneVideoSource -> linkedPhoneRepository
             UnknownContentSource -> EmptyContentRepository(source)
             else -> null
         }

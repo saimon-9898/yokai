@@ -8,6 +8,8 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import org.skepsun.kototoro.core.model.LinkedPhoneSource
+import org.skepsun.kototoro.core.model.LinkedPhoneVideoSource
+import org.skepsun.kototoro.core.model.getContentType
 import org.skepsun.kototoro.core.parser.ContentRepository
 import org.skepsun.kototoro.parsers.model.Content
 import org.skepsun.kototoro.parsers.model.ContentChapter
@@ -79,6 +81,11 @@ class LinkedPhoneRepository @Inject constructor(
 
     override val source = LinkedPhoneSource
 
+    private fun linkedSourceFor(upstreamSourceName: String?): org.skepsun.kototoro.parsers.model.ContentSource {
+        val upstream = upstreamSourceName?.let { org.skepsun.kototoro.core.model.ContentSource(it, null) }
+        return if (upstream?.getContentType() == ContentType.VIDEO) LinkedPhoneVideoSource else LinkedPhoneSource
+    }
+
     override val sortOrders: Set<SortOrder> = EnumSet.of(
         SortOrder.ALPHABETICAL,
         SortOrder.NEWEST,
@@ -142,6 +149,7 @@ class LinkedPhoneRepository @Inject constructor(
         val json = fetchText("${endpoint.baseUrl}/v1/manga/$upstreamId?token=${endpoint.token}")
         val obj = JSONObject(json)
         val chaptersJson = obj.optJSONArray("chapters") ?: JSONArray()
+        val itemSource = manga.source
         val chapters = ArrayList<ContentChapter>(chaptersJson.length())
         for (i in 0 until chaptersJson.length()) {
             val ch = chaptersJson.optJSONObject(i) ?: continue
@@ -155,7 +163,7 @@ class LinkedPhoneRepository @Inject constructor(
                 scanlator = ch.optString("scanlator").takeIf { it.isNotEmpty() },
                 uploadDate = ch.optLong("uploadDate", 0L),
                 branch = ch.optString("branch").takeIf { it.isNotEmpty() },
-                source = LinkedPhoneSource,
+                source = itemSource,
             )
         }
         val coverUrl = "${endpoint.baseUrl}/v1/cover/$upstreamId?token=${endpoint.token}"
@@ -180,7 +188,7 @@ class LinkedPhoneRepository @Inject constructor(
         val endpoint = endpoints.firstOrNull { it.host == host && it.port == port }
             ?: throw IllegalStateException("Linked phone $host:$port is not paired")
         val pages = runCatchingCancellable {
-            fetchChapterPages(endpoint, mangaId, chapterId)
+            fetchChapterPages(endpoint, mangaId, chapterId, chapter.source)
         }.getOrDefault(emptyList())
         if (pages.isNotEmpty()) return pages
         return listOf(
@@ -188,7 +196,7 @@ class LinkedPhoneRepository @Inject constructor(
                 id = 0L,
                 url = "${endpoint.baseUrl}/v1/page/$mangaId/$chapterId/0?token=${endpoint.token}",
                 preview = null,
-                source = LinkedPhoneSource,
+                source = source,
             ),
         )
     }
@@ -218,12 +226,15 @@ class LinkedPhoneRepository @Inject constructor(
             if (title.isBlank()) continue
             val url = "linkedphone://${endpoint.key}/$upstreamId"
             val coverUrl = "${endpoint.baseUrl}/v1/cover/$upstreamId?token=${endpoint.token}"
+            val upstreamSource = item.optString("source")
+            val itemSource = linkedSourceFor(upstreamSource)
             val sourceData = JSONObject()
                 .put("host", endpoint.host)
                 .put("port", endpoint.port)
                 .put("token", endpoint.token)
                 .put("deviceName", endpoint.deviceName)
                 .put("upstreamId", upstreamId)
+                .put("upstreamSource", upstreamSource)
                 .toString()
             result += Content(
                 id = syntheticId(endpoint, upstreamId),
@@ -240,7 +251,7 @@ class LinkedPhoneRepository @Inject constructor(
                 largeCoverUrl = coverUrl,
                 description = "Phone download from ${endpoint.deviceName}",
                 chapters = null,
-                source = LinkedPhoneSource,
+                source = itemSource,
                 sourceData = sourceData,
             )
         }
@@ -251,6 +262,7 @@ class LinkedPhoneRepository @Inject constructor(
         endpoint: LinkedPhoneEndpoint,
         mangaId: Long,
         chapterId: Long,
+        source: org.skepsun.kototoro.parsers.model.ContentSource,
     ): List<ContentPage> {
         val text = fetchText(
             "${endpoint.baseUrl}/v1/chapter-pages/$mangaId/$chapterId?token=${endpoint.token}",
@@ -267,7 +279,7 @@ class LinkedPhoneRepository @Inject constructor(
                     id = pages.size.toLong(),
                     url = entry,
                     preview = null,
-                    source = LinkedPhoneSource,
+                    source = source,
                 )
                 is JSONObject -> {
                     val url = entry.optString("url")
@@ -276,7 +288,7 @@ class LinkedPhoneRepository @Inject constructor(
                         id = entry.optLong("index", pages.size.toLong()),
                         url = url,
                         preview = entry.optString("preview").takeIf { it.isNotEmpty() },
-                        source = LinkedPhoneSource,
+                        source = source,
                     )
                 }
             }
