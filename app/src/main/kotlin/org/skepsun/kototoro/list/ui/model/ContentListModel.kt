@@ -42,7 +42,15 @@ sealed class ContentListModel : ListModel {
         get() = override?.title.ifNullOrEmpty { manga.title }
 
     val coverUrl: String?
-        get() = override?.coverUrl.ifNullOrEmpty { manga.coverUrl }
+        get() {
+            val explicit = override?.coverUrl.ifNullOrEmpty { manga.coverUrl }
+            if (!explicit.isNullOrBlank()) return explicit
+            // Local videos: show a frame thumbnail like media players do (no cover/index needed).
+            if (manga.source == org.skepsun.kototoro.core.model.LocalVideoSource && manga.url.isNotBlank()) {
+                return org.skepsun.kototoro.core.image.VideoFrameFetcher.Companion.run { manga.url.toVideoFrameUrl() }
+            }
+            return null
+        }
 
     val source: ContentSource
         get() = manga.source
