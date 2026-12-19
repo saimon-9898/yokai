@@ -5,6 +5,7 @@
     <string name="quick_access">Quick access</string>
     <string name="home">Home</string>
     <string name="local_storage">Local storage</string>
+    <string name="linked_phone_storage">Phone downloads</string>
     <string name="favourites">Favorites</string>
     <string name="history">History</string>
     <string name="error_occurred">An error occurred</string>

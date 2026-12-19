@@ -36,7 +36,10 @@ import org.skepsun.kototoro.list.ui.model.ContentListModel
 import org.skepsun.kototoro.list.ui.model.QuickFilter
 import org.skepsun.kototoro.list.ui.model.TipModel
 import org.skepsun.kototoro.local.data.LocalStorageChanges
+import org.skepsun.kototoro.local.data.LinkedPhoneRepository
 import org.skepsun.kototoro.local.data.LocalStorageManager
+import org.skepsun.kototoro.parsers.model.SortOrder
+import org.skepsun.kototoro.parsers.util.runCatchingCancellable
 import org.skepsun.kototoro.local.data.index.LocalContentIndex
 import org.skepsun.kototoro.local.domain.DeleteLocalContentUseCase
 import org.skepsun.kototoro.local.domain.model.LocalContent
@@ -76,6 +79,7 @@ class LocalListViewModel @Inject constructor(
     private val globalFavoritesState: org.skepsun.kototoro.favourites.domain.GlobalFavoritesState,
     favouritesRepository: org.skepsun.kototoro.favourites.domain.FavouritesRepository,
     private val localContentIndex: LocalContentIndex,
+    private val linkedPhoneRepository: LinkedPhoneRepository,
     private val librarySearchQueries: LibrarySearchQueries,
     private val spaceContentPolicy: SpaceContentPolicy,
     spaceBrowseScope: SpaceBrowseScope,
@@ -152,6 +156,17 @@ class LocalListViewModel @Inject constructor(
 
     override suspend fun onBuildList(list: MutableList<ListModel>) {
         super.onBuildList(list)
+        // Linked-phone downloads (same-APK TV link): streamed from the paired phone over LAN.
+        runCatchingCancellable {
+            val linked = linkedPhoneRepository.getList(0, SortOrder.UPDATED, null)
+            if (linked.isNotEmpty()) {
+                val existingIds = list.filterIsInstance<ContentListModel>().mapTo(HashSet()) { it.manga.id }
+                val fresh = linked.filter { it.id !in existingIds }
+                if (fresh.isNotEmpty()) {
+                    mapContentList(list, fresh, ListMode.GRID)
+                }
+            }
+        }
         createFilterHeader()?.let {
             list.add(0, it)
         }

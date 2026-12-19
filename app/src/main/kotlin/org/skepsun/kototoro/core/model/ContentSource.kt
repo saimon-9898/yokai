@@ -44,6 +44,12 @@ data object LocalVideoSource : ContentSource {
     override val contentType = ContentType.VIDEO
 }
 
+data object LinkedPhoneSource : ContentSource {
+    override val name = "LINKED_PHONE"
+    override val locale = ""
+    override val contentType = ContentType.MANGA
+}
+
 data object UnknownContentSource : ContentSource {
     override val name = "UNKNOWN"
     override val locale = ""
@@ -65,6 +71,7 @@ fun ContentSource(name: String?, fallbackContentType: ContentType?): ContentSour
     LocalNovelSource.name -> return LocalNovelSource
     LocalVideoSource.name -> return LocalVideoSource
     TestContentSource.name -> return TestContentSource
+    LinkedPhoneSource.name -> return LinkedPhoneSource
     }
     if (name.startsWith("content:")) {
         val parts = name.substringAfter(':').splitTwoParts('/') ?: return UnknownContentSource
@@ -277,6 +284,7 @@ fun ContentSource.getTitle(context: Context): String {
     val baseTitle = when (val source = unwrap()) {
         is KotatsuParserSource -> source.title
         LocalMangaSource -> context.getString(R.string.local_storage)
+        LinkedPhoneSource -> context.getString(R.string.linked_phone_storage)
         LocalNovelSource -> context.getString(R.string.local_novel_storage)
         LocalVideoSource -> context.getString(R.string.local_video_storage)
         TestContentSource -> context.getString(R.string.test_parser)
