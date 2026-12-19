@@ -263,24 +263,35 @@ class LocalContentShareServer @Inject constructor(
             val chapter = details.chapters.orEmpty().find { it.id == chapterId }
                 ?: return NanoHTTPD.newFixedLengthResponse(NanoHTTPD.Response.Status.NOT_FOUND, "text/plain", "chapter not found")
             val pages = runBlocking { runCatchingCancellable { localMangaRepository.getPages(chapter) }.getOrDefault(emptyList()) }
-            val page = pages.getOrNull(pageIndex) ?: return NanoHTTPD.newFixedLengthResponse(NanoHTTPD.Response.Status.NOT_FOUND, "text/plain", "page not found")
-            return servePageUrl(page)
+            val page = pages.getOrNull(pageIndex)
+            if (page != null) {
+                return serveChapterFile(page.url, session.headers["range"])
+            }
+            // Fallback for local video/single-file chapters: serve the chapter URL itself.
+            if (pageIndex == 0) {
+                return serveChapterFile(chapter.url, session.headers["range"])
+            }
+            return NanoHTTPD.newFixedLengthResponse(NanoHTTPD.Response.Status.NOT_FOUND, "text/plain", "page not found")
         }
 
         private fun servePageUrl(page: ContentPage): NanoHTTPD.Response {
-            val url = page.url
+            return serveChapterFile(page.url, null)
+        }
+
+        private fun serveChapterFile(url: String, rangeHeader: String?): NanoHTTPD.Response {
             val uri = Uri.parse(url)
             return when (uri.scheme) {
-                "file" -> serveLocalFile(File(requireNotNull(uri.path)), null)
+                "file" -> serveLocalFile(File(requireNotNull(uri.path)), rangeHeader)
                 "content" -> {
                     val input = context.contentResolver.openInputStream(uri) ?: return NanoHTTPD.newFixedLengthResponse(NanoHTTPD.Response.Status.NOT_FOUND, "text/plain", "not found")
                     val type = context.contentResolver.getType(uri) ?: guessType(url)
+                    // content:// streams don't support range here; chunked is still playable for some players.
                     NanoHTTPD.newChunkedResponse(NanoHTTPD.Response.Status.OK, type, input)
                 }
                 "zip", "cbz" -> serveZipEntry(uri)
                 else -> {
                     val f = File(url)
-                    if (f.exists()) serveLocalFile(f, null) else NanoHTTPD.newFixedLengthResponse(NanoHTTPD.Response.Status.NOT_FOUND, "text/plain", "unsupported")
+                    if (f.exists()) serveLocalFile(f, rangeHeader) else NanoHTTPD.newFixedLengthResponse(NanoHTTPD.Response.Status.NOT_FOUND, "text/plain", "unsupported")
                 }
             }
         }
@@ -402,12 +413,21 @@ class LocalContentShareServer @Inject constructor(
             val pages = runBlocking { runCatchingCancellable { localMangaRepository.getPages(chapter) }.getOrDefault(emptyList()) }
             val base = baseUrl(session)
             val arr = JSONArray()
-            for ((index, _) in pages.withIndex()) {
+            if (pages.isEmpty()) {
+                // Video/local chapters may not expose "pages"; serve the chapter file itself.
                 val o = JSONObject()
-                o.put("index", index)
-                o.put("url", "$base/v1/page/$mangaId/$chapterId/$index?token=$token")
+                o.put("index", 0)
+                o.put("url", "$base/v1/page/$mangaId/$chapterId/0?token=$token")
                 o.put("preview", JSONObject.NULL)
                 arr.put(o)
+            } else {
+                for ((index, _) in pages.withIndex()) {
+                    val o = JSONObject()
+                    o.put("index", index)
+                    o.put("url", "$base/v1/page/$mangaId/$chapterId/$index?token=$token")
+                    o.put("preview", JSONObject.NULL)
+                    arr.put(o)
+                }
             }
             return NanoHTTPD.newFixedLengthResponse(NanoHTTPD.Response.Status.OK, "application/json; charset=utf-8", arr.toString())
         }
