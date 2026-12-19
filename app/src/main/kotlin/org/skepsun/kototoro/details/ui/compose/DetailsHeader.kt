@@ -68,6 +68,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import kotlin.math.absoluteValue
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
@@ -1069,7 +1070,12 @@ internal fun DetailsHeader(
             if (!content?.tags.isNullOrEmpty()) {
                 DetailsTagChips(
                     tags = content?.tags.orEmpty().map { tag ->
-                        DetailsTagChip(tag, tag.title, highlighted = isSensitiveDetailsTag(tag))
+                        DetailsTagChip(
+                            key = tag,
+                            title = tag.title,
+                            highlighted = isSensitiveDetailsTag(tag),
+                            accentColor = tagAccentColor(tag.title),
+                        )
                     },
                     onTagClick = onTagClick,
                     modifier = Modifier.padding(top = 4.dp),
@@ -1094,7 +1100,11 @@ internal fun DetailsHeader(
                         val label = actor.roleName?.takeIf { it.isNotBlank() }?.let { role ->
                             "${actor.name} · $role"
                         } ?: actor.name
-                        DetailsTagChip(actor.name, label)
+                        DetailsTagChip(
+                            key = actor.name,
+                            title = label,
+                            accentColor = performerAccentColor(),
+                        )
                     },
                     onTagClick = onAuthorClick,
                     modifier = Modifier.padding(top = 4.dp),
@@ -1107,6 +1117,21 @@ internal fun DetailsHeader(
     }
 }
 
+
+private fun tagAccentColor(title: String): androidx.compose.ui.graphics.Color {
+    val palette = listOf(
+        androidx.compose.ui.graphics.Color(0xFF4FC3F7), // category/info
+        androidx.compose.ui.graphics.Color(0xFF81C784), // tag
+        androidx.compose.ui.graphics.Color(0xFFFFB74D), // genre
+        androidx.compose.ui.graphics.Color(0xFFBA68C8), // model/person
+        androidx.compose.ui.graphics.Color(0xFFF06292), // pornstar
+        androidx.compose.ui.graphics.Color(0xFF4DB6AC), // misc
+    )
+    val idx = (title.lowercase().hashCode().absoluteValue) % palette.size
+    return palette[idx]
+}
+
+private fun performerAccentColor(): androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color(0xFFF06292)
 @Composable
 private fun DetailsMetaItem.asMetadataEntry(@DrawableRes iconRes: Int): DetailsMetadataEntry =
     DetailsMetadataEntry(

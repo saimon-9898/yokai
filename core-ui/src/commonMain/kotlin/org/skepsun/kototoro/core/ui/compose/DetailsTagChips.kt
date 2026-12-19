@@ -24,7 +24,12 @@ import org.skepsun.kototoro.core.ui.adaptive.tvFocusable
 
 /** One tag of [DetailsTagChips]; [highlighted] is the host's sensitive-tag decision. */
 @Immutable
-data class DetailsTagChip<K>(val key: K, val title: String, val highlighted: Boolean = false)
+data class DetailsTagChip<K>(
+    val key: K,
+    val title: String,
+    val highlighted: Boolean = false,
+    val accentColor: Color? = null,
+)
 
 /** Android's amber for a sensitive tag on the details page. */
 val DetailsSensitiveTagColor = Color(0xFFE3B341)
@@ -52,13 +57,16 @@ fun <K> DetailsTagChips(
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             tags.forEach { tag ->
+                val accent = tag.accentColor
                 val container = when {
                     tag.highlighted -> DetailsSensitiveTagColor.copy(alpha = 0.22f)
+                    accent != null -> accent.copy(alpha = 0.18f)
                     outlined -> MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.72f)
                     else -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f)
                 }
                 val border = when {
                     tag.highlighted -> BorderStroke(1.dp, DetailsSensitiveTagColor.copy(alpha = 0.68f))
+                    accent != null -> BorderStroke(1.dp, accent.copy(alpha = 0.55f))
                     outlined -> BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.56f))
                     else -> null
                 }
