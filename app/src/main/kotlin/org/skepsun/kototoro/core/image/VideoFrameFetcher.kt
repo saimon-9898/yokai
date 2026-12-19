@@ -163,11 +163,16 @@ class VideoFrameFetcher(
                 val first = dir.listFiles()?.sortedBy { it.name.lowercase() }?.firstOrNull { it.isFile && isVideoName(it.name) }
                 return first?.let(Uri::fromFile)
             }
+            // File-system fallback (works when MANAGE_EXTERNAL_STORAGE / direct file access is available)
+            resolveLocalDir(context, uri)?.let { dir ->
+                val first = dir.listFiles()?.sortedBy { it.name.lowercase() }?.firstOrNull { it.isFile && isVideoName(it.name) }
+                if (first != null) return Uri.fromFile(first)
+            }
             return runCatching {
-                val docId = runCatching { DocumentsContract.getDocumentId(uri) }.getOrNull()
-                    ?: runCatching { DocumentsContract.getTreeDocumentId(uri) }.getOrNull()
-                    ?: return null
-                val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(uri, docId)
+                val treeId = runCatching { DocumentsContract.getTreeDocumentId(uri) }.getOrNull()
+                val docId = runCatching { DocumentsContract.getDocumentId(uri) }.getOrNull() ?: treeId ?: return null
+                val treeUri = if (treeId != null) DocumentsContract.buildTreeDocumentUri(uri.authority, treeId) else uri
+                val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, docId)
                 val projection = arrayOf(
                     DocumentsContract.Document.COLUMN_DOCUMENT_ID,
                     DocumentsContract.Document.COLUMN_DISPLAY_NAME,
@@ -182,12 +187,29 @@ class VideoFrameFetcher(
                         val mime = if (mimeCol >= 0) cursor.getString(mimeCol).orEmpty() else ""
                         val isVideo = mime.startsWith("video/") || isVideoName(name)
                         if (!isVideo) continue
-                        val childId = if (idCol >= 0) cursor.getString(idCol) else continue
-                        return DocumentsContract.buildDocumentUriUsingTree(uri, childId)
+                        val childId = if (idCol >= 0) cursor.getString(idCol) ?: continue else continue
+                        return DocumentsContract.buildDocumentUriUsingTree(treeUri, childId)
                     }
                 }
                 null
             }.getOrNull()
+        }
+
+        private fun childIdOrNull(cursor: android.database.Cursor, idCol: Int): String? = cursor.getString(idCol)
+
+        private fun resolveLocalDir(context: Context, uri: Uri): java.io.File? {
+            val docId = runCatching {
+                when {
+                    android.provider.DocumentsContract.isDocumentUri(context, uri) -> android.provider.DocumentsContract.getDocumentId(uri)
+                    uri.authority == "com.android.externalstorage.documents" -> uri.lastPathSegment
+                    else -> null
+                }
+            }.getOrNull() ?: return null
+            val parts = docId.split(":", limit = 2)
+            if (parts.size != 2) return null
+            val base = if (parts[0].equals("primary", true)) "/storage/emulated/0" else "/storage/${parts[0]}"
+            val f = java.io.File(base, parts[1])
+            return f.takeIf { it.isDirectory }
         }
 
         private fun isVideoName(name: String): Boolean {
@@ -238,10 +260,56 @@ class VideoFrameFetcher(
             try {
                 retriever.setDataSource(context, uri)
             } catch (e: Exception) {
-                val fd = context.contentResolver.openFileDescriptor(uri, "r")
-                    ?: throw e
-                fd.use { retriever.setDataSource(it.fileDescriptor) }
+                val fd = runCatching { context.contentResolver.openFileDescriptor(uri, "r") }.getOrNull()
+                if (fd != null) {
+                    fd.use { retriever.setDataSource(it.fileDescriptor) }
+                    return
+                }
+                val file = resolveLocalFile(context, uri)
+                if (file != null) {
+                    retriever.setDataSource(file.absolutePath)
+                    return
+                }
+                throw e
             }
+        }
+
+        private fun resolveLocalFile(context: Context, uri: Uri): java.io.File? {
+            if (uri.scheme == "file") return uri.path?.let(::java.io.File)?.takeIf { it.isFile }
+            runCatching {
+                context.contentResolver.query(uri, arrayOf(android.provider.MediaStore.MediaColumns.DATA), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) {
+                        val path = c.getString(0)
+                        if (!path.isNullOrBlank()) {
+                            val f = java.io.File(path)
+                            if (f.isFile) return f
+                        }
+                    }
+                }
+            }
+            val docId = runCatching {
+                when {
+                    android.provider.DocumentsContract.isDocumentUri(context, uri) -> android.provider.DocumentsContract.getDocumentId(uri)
+                    uri.authority == "com.android.externalstorage.documents" -> uri.lastPathSegment
+                    else -> null
+                }
+            }.getOrNull()
+            if (docId != null) {
+                val parts = docId.split(":", limit = 2)
+                if (parts.size == 2) {
+                    val base = if (parts[0].equals("primary", true)) "/storage/emulated/0" else "/storage/${parts[0]}"
+                    val f = java.io.File(base, parts[1])
+                    if (f.isFile) return f
+                }
+            }
+            val path = uri.path.orEmpty()
+            val marker = "/document/primary:"
+            val idx = path.indexOf(marker)
+            if (idx >= 0) {
+                val f = java.io.File("/storage/emulated/0", path.substring(idx + marker.length))
+                if (f.isFile) return f
+            }
+            return null
         }
 
         private fun downscale(source: Bitmap): Bitmap {

@@ -248,18 +248,20 @@ class Media3VideoPlayerEngine(
         val httpUpstream = OkHttpDataSource.Factory(httpClient.withPlaybackInterceptor(httpInterceptor))
             .setDefaultRequestProperties(headers)
         val defaultUpstream = DefaultDataSource.Factory(appContext, httpUpstream)
+        val resilientUpstream = ResilientLocalDataSourceFactory(appContext, defaultUpstream)
         val cachedFactory = CacheDataSource.Factory()
             .setCache(cache)
             .setUpstreamDataSourceFactory(defaultUpstream)
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
         val scheme = item.localConfiguration?.uri?.scheme
         val isNetworkUri = scheme.equals("http", true) || scheme.equals("https", true)
+        val isLocalUri = scheme.isNullOrBlank() || scheme.equals("file", true) || scheme.equals("content", true)
         // Plugin video interceptors may rewrite playlists, fetch dynamic keys, or deobfuscate
         // segments per request, so bypass the disk cache to ensure the interceptor always runs.
-        val dataSourceFactory: DataSource.Factory = if (isNetworkUri && httpInterceptor == null) {
-            cachedFactory
-        } else {
-            defaultUpstream
+        val dataSourceFactory: DataSource.Factory = when {
+            isNetworkUri && httpInterceptor == null -> cachedFactory
+            isLocalUri -> resilientUpstream
+            else -> defaultUpstream
         }
         val extractorsFactory = DefaultExtractorsFactory()
             .setFragmentedMp4ExtractorFlags(FragmentedMp4Extractor.FLAG_MERGE_FRAGMENTED_SIDX)
