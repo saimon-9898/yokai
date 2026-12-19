@@ -256,7 +256,7 @@ class LinkedPhoneRepository @Inject constructor(
             "${endpoint.baseUrl}/v1/chapter-pages/$mangaId/$chapterId?token=${endpoint.token}",
         )
         val pages = ArrayList<ContentPage>()
-        val rootArray: JSONArray? = when {
+        val rootArray = when {
             text.trimStart().startsWith("[") -> JSONArray(text)
             else -> JSONObject(text).optJSONArray("pages")
         } ?: return emptyList()
