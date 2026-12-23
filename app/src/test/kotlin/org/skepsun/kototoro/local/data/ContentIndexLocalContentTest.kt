@@ -86,6 +86,39 @@ class ContentIndexLocalContentTest {
 		assertTrue(index.getChapterNamesPattern(requireNotNull(restored.chapters).single()).matches("legacy_page_12"))
 	}
 
+	@Test
+	fun `chapter pattern lookup tolerates unknown chapter ids`() {
+		val index = ContentIndex(
+			"""
+			{
+			  "id": 9,
+			  "title": "Legacy manga",
+			  "url": "file:///storage/emulated/0/manga/legacy.cbz",
+			  "source": "${LocalMangaSource.name}",
+			  "tags": [],
+			  "chapters": {
+			    "11": {
+			      "name": "Chapter 1",
+			      "url": "https://example.org/chapter/1",
+			      "order": 1,
+			      "file": "",
+			      "entries": "legacy_page_\\d+"
+			    }
+			  }
+			}
+			""".trimIndent(),
+		)
+		val restored = requireNotNull(index.getContentInfo())
+		val chapter = requireNotNull(restored.chapters).single()
+
+		// An id missing from this index (e.g. written by another reader) must not
+		// throw "No value for <id>"; it falls back to the generated pattern.
+		assertTrue(index.getChapterNamesPattern(chapter.copy(id = 999)).matches("00000000_00011234"))
+
+		index.setChapterEntries(11, "custom_page_\\d+")
+		assertTrue(index.getChapterNamesPattern(chapter).matches("custom_page_42"))
+	}
+
 	private fun content(source: ContentSource) = Content(
 		id = source.name.hashCode().toLong(),
 		title = "Local content",

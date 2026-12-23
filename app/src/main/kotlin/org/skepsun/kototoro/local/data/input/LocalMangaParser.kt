@@ -349,7 +349,7 @@ class LocalContentParser {
                         .mapNotNullTo(HashSet()) { path ->
                             when {
                                 !fileSystem.isRegularFile(path) -> null
-                                path.isImage() -> path.parent
+                                path.isImage() -> if (path.name.isCoverImageName()) null else path.parent
                                 org.skepsun.kototoro.local.data.hasZipExtension(path.name) -> path
                                 path.name.endsWith(".mp4", true) ||
                                     path.name.endsWith(".mkv", true) ||
@@ -436,7 +436,7 @@ class LocalContentParser {
                     description = null,
                 ).withComicInfo(comicInfo)
 
-                if (shouldGenerateIndex && detectedChapters != null) {
+                if (shouldGenerateIndex && detectedChapters != null && !hasIndexFile) {
                     runCatchingCancellable {
                         val newIndex = org.skepsun.kototoro.local.data.ContentIndex(null)
                         newIndex.setContentInfo(content.copy(chapters = null))
@@ -709,6 +709,7 @@ class LocalContentParser {
             else -> LocalMangaSource
         }
         val chapters = ArrayList<Pair<ContentChapter, String?>>()
+        val internalEntries = HashMap<Long, String>()
         val authors = LinkedHashSet<String>()
         var description: String? = null
         var epubCoverUrl: String? = null
@@ -760,9 +761,11 @@ class LocalContentParser {
                 chapters += createUniFileChapter(child, relativePath, order, LocalNovelSource) to relativePath
             }
         } else {
-            val imageParents = imageEntries.mapTo(LinkedHashSet()) { (relativePath, _) ->
-                relativePath.substringBeforeLast('/', "")
-            }
+            val imageParents = imageEntries
+                .filter { (_, child) -> child.name?.isCoverImageName() != true }
+                .mapTo(LinkedHashSet()) { (relativePath, _) ->
+                    relativePath.substringBeforeLast('/', "")
+                }
             imageParents.forEach { relativePath ->
                 order++
                 val chapterFile = if (relativePath.isEmpty()) root else root.resolveRelative(relativePath) ?: return@forEach
@@ -770,7 +773,28 @@ class LocalContentParser {
             }
             archiveEntries.forEach { (relativePath, child) ->
                 order++
-                chapters += createUniFileChapter(child, relativePath, order, LocalMangaSource) to relativePath
+                val generated = createUniFileChapter(child, relativePath, order, LocalMangaSource)
+                val parsed = runCatchingCancellable {
+                    LocalContentParser(child, cacheDir).getContent(withDetails = true).manga
+                }.getOrNull()
+                val internalChapters = parsed?.takeUnless { it.isLocal }?.chapters.orEmpty()
+                val chapter = if (internalChapters.size == 1) {
+                    val ic = internalChapters.single()
+                    internalEntries[ic.id] = "%08d_%04d\\d{4}".format(
+                        ic.branch.hashCode(),
+                        ic.number.toInt().coerceIn(1, 9999),
+                    )
+                    generated.copy(
+                        id = ic.id,
+                        title = ic.title?.takeIf { it.isNotBlank() } ?: generated.title,
+                        branch = ic.branch ?: generated.branch,
+                        url = ic.url.takeIf { it.isNotBlank() } ?: generated.url,
+                        source = ic.source,
+                    )
+                } else {
+                    generated
+                }
+                chapters += chapter to relativePath
             }
         }
 
@@ -794,8 +818,9 @@ class LocalContentParser {
         chapters.forEachIndexed { chapterIndex, (chapter, relativePath) ->
             index.addChapter(IndexedValue(chapterIndex, chapter), relativePath, null)
         }
-        if (withDetails) runCatchingCancellable {
-            val indexFile = root.findFile(ENTRY_NAME_INDEX) ?: checkNotNull(root.createFile(ENTRY_NAME_INDEX))
+        internalEntries.forEach { (chapterId, pattern) -> index.setChapterEntries(chapterId, pattern) }
+        if (withDetails && root.findFile(ENTRY_NAME_INDEX) == null) runCatchingCancellable {
+            val indexFile = checkNotNull(root.createFile(ENTRY_NAME_INDEX))
             indexFile.openOutputStream().bufferedWriter().use { it.write(index.toString()) }
         }.onFailure { it.printStackTraceDebug() }
         return index
@@ -948,6 +973,9 @@ class LocalContentParser {
 
     private fun String.isImageName(): Boolean =
         MimeTypes.getMimeTypeFromExtension(this)?.isImage == true
+
+    private fun String.isCoverImageName(): Boolean =
+        substringBeforeLast('.').equals("cover", ignoreCase = true)
 
     private fun Path.isVideoFile(): Boolean = name.isVideoName()
 

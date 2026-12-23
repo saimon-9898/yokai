@@ -129,7 +129,9 @@ class ContentIndex(source: String?) {
 
     fun getContentInfo(): Content? = if (json.length() == 0) null else runCatching {
         val persistedContentType = json.getEnumValueOrNull(KEY_CONTENT_TYPE, ContentType::class.java)
-        val rawSource = createContentSource(json.getStringOrNull(KEY_SOURCE), persistedContentType)
+        val rawSource = runCatching {
+            createContentSource(json.getStringOrNull(KEY_SOURCE), persistedContentType)
+        }.getOrDefault(org.skepsun.kototoro.core.model.UnknownContentSource)
         val source = rawSource.recoverLocalMediaSource(
             persistedContentType = persistedContentType,
             url = json.getString(KEY_URL),
@@ -153,13 +155,13 @@ class ContentIndex(source: String?) {
             coverUrl = json.getStringOrNull(KEY_COVER),
             state = json.getEnumValueOrNull(KEY_STATE, ContentState::class.java),
             description = json.getStringOrNull(KEY_DESCRIPTION),
-            tags = json.getJSONArray(KEY_TAGS).mapJSONToSet { x ->
+            tags = json.optJSONArray(KEY_TAGS)?.mapJSONToSet { x ->
                 ContentTag(
-                    title = x.getString(KEY_TITLE).toTitleCase(),
-                    key = x.getString(KEY_KEY),
+                    title = x.getStringOrNull(KEY_TITLE).orEmpty().toTitleCase(),
+                    key = x.getStringOrNull(KEY_KEY).orEmpty(),
                     source = source,
                 )
-            },
+            } ?: emptySet(),
             chapters = getChapters(source),
         )
     }.getOrNull()
@@ -282,12 +284,15 @@ class ContentIndex(source: String?) {
     }
 
     fun getChapterNamesPattern(chapter: ContentChapter): Regex {
-        val jo = json.getJSONObject(KEY_CHAPTERS).getJSONObject(chapter.id.toString())
-        val entries = jo.optString(KEY_ENTRIES).ifBlank {
-            val order = jo.optInt(KEY_ORDER, 1)
-            "%08d_%04d\\d{4}".format(chapter.branch.hashCode(), order)
-        }
+        val jo = json.optJSONObject(KEY_CHAPTERS)?.optJSONObject(chapter.id.toString())
+        val entries = jo?.optString(KEY_ENTRIES)?.ifBlank { null }
+            ?: "%08d_%04d\\d{4}".format(chapter.branch.hashCode(), jo?.optInt(KEY_ORDER, 1) ?: 1)
         return Regex(entries)
+    }
+
+    fun setChapterEntries(chapterId: Long, entries: String) {
+        val jo = json.optJSONObject(KEY_CHAPTERS)?.optJSONObject(chapterId.toString()) ?: return
+        jo.put(KEY_ENTRIES, entries)
     }
 
     fun sortChaptersByName() {
