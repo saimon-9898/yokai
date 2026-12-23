@@ -150,20 +150,21 @@ private fun ComposeTelephotoSubsamplingImage(
     val currentOnZoomedChanged by rememberUpdatedState(onZoomedChanged)
     var uncroppedOriginalSize by remember(uri, pageKey) { mutableStateOf<IntSize?>(null) }
     val imageSource = remember(uri, split, cropBounds, context) {
-        val source = if (uri.isMihonNativeImage() || uri.isContentZipUri()) {
-            NativeSubSamplingImageSource(context, uri)
-        } else if (uri.isZipUri()) {
-            val entryName = uri.fragment
+        val resolvedUri = resolveReadableLocalUri(context, uri)
+        val source = if (resolvedUri.isMihonNativeImage() || resolvedUri.isContentZipUri()) {
+            NativeSubSamplingImageSource(context, resolvedUri)
+        } else if (resolvedUri.isZipUri()) {
+            val entryName = resolvedUri.fragment
             if (entryName != null) {
                 ZipSubSamplingImageSource(
-                    zipFile = File(uri.schemeSpecificPart),
+                    zipFile = File(resolvedUri.schemeSpecificPart),
                     entryName = entryName,
                 )
             } else {
                 null
             }
         } else {
-            SubSamplingImageSource.contentUriOrNull(uri)
+            SubSamplingImageSource.contentUriOrNull(resolvedUri)
         }
         source?.withRegion(
             cropBounds = cropBounds,
@@ -339,4 +340,18 @@ private const val ZOOMED_EPSILON = 0.001f
 internal fun Bitmap.Config.toImageBitmapConfig(): ImageBitmapConfig = when (this) {
     Bitmap.Config.RGB_565 -> ImageBitmapConfig.Rgb565
     else -> ImageBitmapConfig.Argb8888
+}
+
+
+private fun resolveReadableLocalUri(context: android.content.Context, uri: android.net.Uri): android.net.Uri {
+    val scheme = uri.scheme ?: return uri
+    if (scheme == "http" || scheme == "https" || scheme == "zip" || scheme == "jar" || scheme == "file") return uri
+    if (scheme != "content") return uri
+    val canOpen = runCatching {
+        context.contentResolver.openInputStream(uri)?.use { }
+        true
+    }.getOrDefault(false)
+    if (canOpen) return uri
+    val file = org.skepsun.kototoro.core.image.ResilientContentUriFetcher.resolveLocalFile(context, uri)
+    return if (file != null) android.net.Uri.fromFile(file) else uri
 }

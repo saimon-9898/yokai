@@ -226,6 +226,7 @@ interface AppModule {
                     add(tvBoxSearchCoverFetcherFactory)
                     // Register our custom cover fetcher before OkHttpNetworkFetcherFactory so it can intercept string URLs for Mihon sources
                     add(coverFetcherFactory)
+                    add(ResilientContentUriFetcher.Factory())
                     add(
                         OkHttpNetworkFetcherFactory(
                             callFactory = { imageNetworkClient },
