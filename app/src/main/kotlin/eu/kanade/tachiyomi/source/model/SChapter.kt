@@ -89,6 +89,10 @@ interface SChapter : Serializable {
             last_page_read = other.last_page_read
         } catch (e: NoSuchMethodError) {
             // Fallback for compatibility
+        } catch (e: NullPointerException) {
+            // Foreign impl returned null for a non-null field; keep defaults for the rest.
+        } catch (e: IllegalArgumentException) {
+            // Foreign impl rejected a value; keep defaults for the rest.
         }
     }
 

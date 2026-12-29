@@ -388,8 +388,17 @@ class MihonSourceRuntime @JvmOverloads constructor(
 
     private fun copyFields(target: Any, original: Any, fields: List<String>) {
         for (field in fields) {
-            val value = MihonModelAdapter.read(original, "get$field") ?: continue
-            MihonReflection.optional(target, "set$field", value)
+            // One foreign field (e.g. a null contentRating rejected by a non-null setter in
+            // the runtime ABI, surfaced unwrapped from MihonReflection.optional) must skip
+            // only that field, never abort the whole snapshot/list conversion.
+            try {
+                val value = MihonModelAdapter.read(original, "get$field") ?: continue
+                MihonReflection.optional(target, "set$field", value)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                continue
+            }
         }
     }
 

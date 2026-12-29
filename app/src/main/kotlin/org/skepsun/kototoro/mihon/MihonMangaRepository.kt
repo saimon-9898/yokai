@@ -507,6 +507,11 @@ class MihonMangaRepository(
             // Extension was compiled against an older source API.
         } catch (_: NoSuchMethodError) {
             // Extension was compiled against an older source API.
+        } catch (_: NullPointerException) {
+            // A setter rejected a null field value (e.g. extensions-lib 1.6 passing an
+            // unset contentRating); the snapshot keeps its default for this field only.
+        } catch (_: IllegalArgumentException) {
+            // Same null/enum mismatch from a foreign setter; keep the snapshot default.
         }
     }
 

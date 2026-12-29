@@ -62,6 +62,16 @@ internal class MihonModelAdapter(private val lease: MihonJarRegistry.SourceLease
         write(it, "setGenres", content.tags.map { tag -> tag.title })
         write(it, "setAltTitles", content.altTitles.toList())
         write(it, "setBanner", content.largeCoverUrl)
+        // Never write a null rating: extensions-lib 1.6 hosts accept null, stricter ABIs
+        // reject it in the setter and would abort the whole call. Unset stays unset.
+        val ratingName = content.contentRating?.takeIf { it in setOf("SAFE", "SUGGESTIVE", "ADULT") }
+        if (ratingName != null) {
+            runCatching {
+                val ratingType = Class.forName("eu.kanade.tachiyomi.source.model.SManga\$ContentRating", false, lease.loader)
+                val constant = ratingType.enumConstants?.firstOrNull { constant -> (constant as? Enum<*>)?.name == ratingName }
+                if (constant != null) write(it, "setContentRating", constant)
+            }
+        }
     }
 
     fun chapter(chapter: Any, parentUrl: String, number: Float): SourceChapter {

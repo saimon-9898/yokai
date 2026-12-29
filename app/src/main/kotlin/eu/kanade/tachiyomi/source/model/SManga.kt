@@ -50,8 +50,11 @@ interface SManga : Serializable {
         get() = null
         set(value) {}
 
-    var contentRating: ContentRating
-        get() = ContentRating.SAFE
+    // Nullable to match extensions-lib 1.6: the Kei/lib conversion calls
+    // setContentRating(null) for sources that declare no rating, so a non-null
+    // setter here crashes every such plugin (Intrinsics null check on <set-?>).
+    var contentRating: ContentRating?
+        get() = null
         set(value) {}
 
     var score: Int?
@@ -87,6 +90,10 @@ interface SManga : Serializable {
             it.memo = memo
         } catch (e: NoSuchMethodError) {
             // Fallback for bytecode/compatibility issues
+        } catch (e: NullPointerException) {
+            // Foreign impl returned null for a non-null field; keep defaults for the rest.
+        } catch (e: IllegalArgumentException) {
+            // Foreign impl rejected a value; keep defaults for the rest.
         }
     }
 
@@ -150,7 +157,7 @@ class SMangaImpl : SManga {
 
     override var altTitles: List<String> = emptyList()
     override var banner: String? = null
-    override var contentRating: SManga.ContentRating = SManga.ContentRating.SAFE
+    override var contentRating: SManga.ContentRating? = SManga.ContentRating.SAFE
     override var score: Int? = null
     override var readingMode: SManga.ReadingMode? = null
     override var memo: JsonObject = JsonObject(emptyMap())
