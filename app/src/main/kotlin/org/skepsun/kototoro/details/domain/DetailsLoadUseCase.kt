@@ -68,6 +68,7 @@ class DetailsLoadUseCase @Inject constructor(
     private val imageGetter: Html.ImageGetter,
     private val networkState: NetworkState,
     private val mangaDatabase: org.skepsun.kototoro.core.db.MangaDatabase,
+    private val contentSourcesRepository: org.skepsun.kototoro.explore.data.ContentSourcesRepository,
 ) {
 
     operator fun invoke(
@@ -355,10 +356,11 @@ class DetailsLoadUseCase @Inject constructor(
         // 检查是否有EPUB内部章节需要加载
         val expanded = expandEpubChaptersIfNeeded(manga)
         val grouped = mergeSplitSeriesEpisodesIfNeeded(expanded, repository)
+        val enriched = enrichHentaiMetadataIfNeeded(grouped)
         val resolved = if (hasCoverOverride) {
-            grouped
+            enriched
         } else {
-            grouped.withFirstPageCoverFallback(repository)
+            enriched.withFirstPageCoverFallback(repository)
         }
         android.util.Log.d(
             "DetailsLoadUseCase",
@@ -512,6 +514,82 @@ class DetailsLoadUseCase @Inject constructor(
             spannable.removeSpan(span)
         }
         return spannable
+    }
+
+    /**
+     * For hentai manga/manhwa, prefer PornhwaDB as default metadata source when installed.
+     * Merges PornhwaDB metadata (description, tags, authors/actress, cover, chapter metadata)
+     * while keeping the selected media source as the content source for playback/reading.
+     */
+    private suspend fun enrichHentaiMetadataIfNeeded(manga: Content): Content {
+        if (manga.isLocal) return manga
+        val type = manga.source.getContentType()
+        if (type != org.skepsun.kototoro.parsers.model.ContentType.HENTAI_MANGA) return manga
+        if (manga.source.name.contains("pornhwadb", ignoreCase = true)) return manga
+
+        val pornhwaSource = runCatchingCancellable {
+            contentSourcesRepository.getEnabledSources().firstOrNull { source ->
+                source.name.contains("pornhwadb", ignoreCase = true)
+            }
+        }.getOrNull() ?: return manga
+
+        val metaRepo = runCatchingCancellable { mangaRepositoryFactory.create(pornhwaSource) }.getOrNull() ?: return manga
+        val query = manga.title.trim().takeIf { it.length >= 2 } ?: return manga
+        val candidates = runCatchingCancellable {
+            val sort = runCatchingCancellable { metaRepo.sortOrders.firstOrNull() }.getOrNull()
+            metaRepo.getList(0, sort, ContentListFilter(query = query))
+        }.getOrNull().orEmpty()
+        if (candidates.isEmpty()) return manga
+
+        val normalized = normalizeSeriesTitle(query)
+        val match = candidates.firstOrNull { normalizeSeriesTitle(it.title) == normalized }
+            ?: candidates.firstOrNull { normalizeSeriesTitle(it.title).contains(normalized) || normalized.contains(normalizeSeriesTitle(it.title)) }
+            ?: return manga
+
+        val metaDetails = runCatchingCancellable { metaRepo.getDetails(match) }.getOrNull() ?: return manga
+
+        val mergedTags = (metaDetails.tags + manga.tags).distinctBy { it.key.lowercase() }.toSet()
+        val mergedAuthors = (metaDetails.authors + manga.authors).filter { it.isNotBlank() }.toSet()
+        val mergedDescription = when {
+            !metaDetails.description.isNullOrBlank() && !manga.description.isNullOrBlank() ->
+                metaDetails.description + "\n\n" + manga.description
+            !metaDetails.description.isNullOrBlank() -> metaDetails.description
+            else -> manga.description
+        }
+        val mergedChapters = when {
+            !metaDetails.chapters.isNullOrEmpty() && manga.chapters.isNullOrEmpty() -> metaDetails.chapters
+            !metaDetails.chapters.isNullOrEmpty() && !manga.chapters.isNullOrEmpty() -> {
+                // Keep media chapters but enrich titles/tags when counts match.
+                val media = manga.chapters.orEmpty()
+                val meta = metaDetails.chapters.orEmpty()
+                if (media.size == meta.size) {
+                    media.mapIndexed { index, ch ->
+                        val m = meta[index]
+                        ch.copy(
+                            title = ch.title ?: m.title,
+                            scanlator = ch.scanlator ?: m.scanlator,
+                            uploadDate = if (ch.uploadDate != 0L) ch.uploadDate else m.uploadDate,
+                        )
+                    }
+                } else media
+            }
+            else -> manga.chapters
+        }
+
+        android.util.Log.i(
+            DETAILS_TRACE_TAG,
+            "enrichHentaiMetadata: merged PornhwaDB metadata for '${'$'}{manga.title}' from '${'$'}{match.title}'",
+        )
+        return manga.copy(
+            coverUrl = manga.coverUrl ?: metaDetails.coverUrl,
+            largeCoverUrl = manga.largeCoverUrl ?: metaDetails.largeCoverUrl,
+            description = mergedDescription,
+            tags = mergedTags,
+            authors = mergedAuthors,
+            state = manga.state ?: metaDetails.state,
+            rating = if (manga.rating > 0f) manga.rating else metaDetails.rating,
+            chapters = mergedChapters,
+        )
     }
 
     /**
