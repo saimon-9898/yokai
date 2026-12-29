@@ -1,0 +1,98 @@
+# Universal Source/Plugin Adaptation Plan
+
+## Context (user request, 2026-12-29)
+
+The APK is customized around specific plugins/extensions. Goal: make the app adapt to ANY media/content website/plugin/extension (video, manga, manhwa, novel) without per-plugin APK modifications.
+
+## Goals / Acceptance Criteria
+
+### G1 — Universal filter/sort (all sources)
+- Built-in filter/sort must be 100% functional for whatever source is open.
+- Filters/sorts must auto-update from the active source (not hardcoded).
+- When a source is browsed, that source's search/filter/sort must be fully available in the APK.
+- Every tag/category/filter/sort option the source exposes must be supported.
+- When the extension/source changes, filter UI/state resets and reloads from the new source automatically.
+- Applies to video, manga, manhwa, novel sources.
+
+### G2 — Video source UX (wowxxx/sextb as reference behavior)
+- When a video extension is opened, show the content list on the page (not as an episode list).
+- When an actress/tag/category is opened, show the content list on the same page (not on episode list / not on another wrong page).
+- Tag/filter/category should update live on the same page.
+- Any video plugin/source must adapt like wowxxx/sextb: open pages with supported source contents, filters, models, actress, tags, categories.
+- No per-plugin APK changes required for new video plugins.
+
+### G3 — Manhwa metadata (PornhwaDB default)
+- For manhwa/pornhwa content, default built-in metadata source is PornhwaDB.
+- Media source is whatever source/plugin/extension is selected/opened.
+- Load content details from PornhwaDB: episode list, tags, actress, episode tags, all data PornhwaDB provides.
+- Reference: saimon-9898/mihon-pornhwadb (works the same).
+- Filter/sorting must also be adaptive to whatever the source supports.
+
+### G4 — Manga episode grouping (Hentairead case)
+- For manga sources, no forced external metadata.
+- Manga loads from selected source.
+- Problem: multi-episode series (e.g. "boku no kaa-san de, boku no suki na hito" with 9 episodes on source) shows as separate entries (…1, …2, …3) with no episode list.
+- Goal: show the full manga as one page and load episodes in the episode list in order/serial.
+- Must work generically for sources that expose collection/series episodes.
+
+### G5 — Delivery
+- Analyze sources/plan first; do not assume done until goals are met.
+- Update AGENTS.md and implementation plans/GOALS so context persists.
+- Compile on GitHub (CI/build).
+
+## Architecture notes (from analysis)
+
+- `source-host/` contains Mihon/Aniyomi runtime (`MihonSourceRuntime`, `MihonNativeFilters`, `AniyomiSourceRuntime`). Dynamic filters are already projected in `MihonNativeFilters` and exposed via `SourceRuntime.getDynamicFilters()` / `describe().isDynamicFilteringSupported`.
+- `core-source/` defines `SourceDynamicFilters`, `SourceFilterNode`, `SourceFilterCapabilities`, `MihonFilterRules`.
+- App filter UI: `filter/ui/sheet/FilterSheetRoute.kt` (FilterCoordinator-driven) and `main/ui/compose/SearchFilterSheet.kt` (search overlay). Need to confirm these render dynamic filter nodes from source, not only static fields.
+- Video support: `cloudstream-shared/`, `app/.../video/`, `AniyomiSourceRuntime`. "wowxxx/sextb" are likely Cloudstream/Aniyomi video extensions.
+- Details UI: `details/ui/compose/*`, chapters/episodes pager. Tag/author clicks route through `DetailsAction.SearchTagOnSource` / `SearchAuthorOnSource`.
+- PornhwaDB: no in-repo string found; likely external Mihon extension/metadata source. Need integration point (metadata provider / scrobbling-like enrichment / source-specific resolver).
+
+## Work plan
+
+### Phase A — Analysis (do first)
+- [ ] Map filter data flow: SourceRuntime.getDynamicFilters/FilterOptions -> repository -> FilterCoordinator/ViewModel -> FilterSheet UI.
+- [ ] Map video source browsing flow (Cloudstream/Aniyomi): extension open -> list screen -> category/tag click -> result rendering.
+- [ ] Map details chapter/episode rendering for video vs manga.
+- [ ] Locate Cloudstream source adapter and how it maps categories/actress/tags to filters/lists.
+- [ ] Locate manga chapter grouping/merge logic (Kototoro has chapter dedup/grouping; check for series-episode grouping).
+- [ ] Inspect mihon-pornhwadb extension structure (external) for metadata fields.
+
+### Phase B — Universal dynamic filters
+- [ ] Ensure app fetches `getDynamicFilters()` when `isDynamicFilteringSupported` is true.
+- [ ] Render all `SourceFilterNode` kinds (HEADER/SEPARATOR/CHECKBOX/TRISTATE/SELECT/SORT/TEXT/GROUP) generically.
+- [ ] Apply changes via `SourceFilter.dynamicFilters` and re-query source.
+- [ ] Reset filter state on source change; cache per-source.
+- [ ] Ensure search/browse both use same source-driven filter set.
+
+### Phase C — Video content-list UX
+- [ ] Identify where actress/tag/category results render as episode list; change to content grid/list page.
+- [ ] Ensure category/tag navigation keeps user on same browse page context and reloads list live.
+- [ ] Make decision data-driven (content items vs playable episodes) not plugin-name-based.
+- [ ] Verify with wowxxx/sextb-like patterns (Cloudstream video sources).
+
+### Phase D — PornhwaDB metadata for manhwa
+- [ ] Add metadata provider abstraction (default PornhwaDB for HENTAI_MANGA/MANHWA content type or when source is pornhwa-like).
+- [ ] Merge PornhwaDB metadata (tags, authors/actress, episode tags, description, cover, chapters) with selected media source.
+- [ ] Keep media source selectable; metadata default PornhwaDB.
+- [ ] Make filter/sort adaptive from active source.
+
+### Phase E — Manga series episode grouping
+- [ ] Detect same-series split entries (common title prefix + trailing episode/chapter number pattern; source collection hints).
+- [ ] Group into one manga entry with episodes in order.
+- [ ] Prefer source-provided collection/season structure when available.
+- [ ] Avoid false merges (different works with similar names) — require strong signal.
+
+### Phase F — Verification & build
+- [ ] Unit tests for filter mapping/grouping logic.
+- [ ] `./gradlew :app:compileDebugKotlin`
+- [ ] `./gradlew :app:testDebugUnitTest --no-daemon` (targeted)
+- [ ] Push branch and compile on GitHub Actions.
+
+## Risks / constraints
+- AGP 9 / JDK 17+ required.
+- Keep changes minimal and feature-scoped per AGENTS.md.
+- No new deps unless required.
+- Do not break existing manga/novel/video sources.
+- Cloudstream plugin behavior varies; avoid name-based hacks.

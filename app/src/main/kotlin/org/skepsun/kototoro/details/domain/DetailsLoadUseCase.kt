@@ -36,6 +36,9 @@ import org.skepsun.kototoro.local.domain.model.LocalContent
 import org.skepsun.kototoro.local.epub.expandDownloadedEpubChapters
 import org.skepsun.kototoro.parsers.exception.NotFoundException
 import org.skepsun.kototoro.parsers.model.Content
+import org.skepsun.kototoro.parsers.model.ContentChapter
+import org.skepsun.kototoro.parsers.model.ContentListFilter
+import org.skepsun.kototoro.parsers.model.SortOrder
 import org.skepsun.kototoro.parsers.util.nullIfEmpty
 import org.skepsun.kototoro.parsers.util.recoverNotNull
 import org.skepsun.kototoro.parsers.util.runCatchingCancellable
@@ -351,10 +354,11 @@ class DetailsLoadUseCase @Inject constructor(
 
         // 检查是否有EPUB内部章节需要加载
         val expanded = expandEpubChaptersIfNeeded(manga)
+        val grouped = mergeSplitSeriesEpisodesIfNeeded(expanded, repository)
         val resolved = if (hasCoverOverride) {
-            expanded
+            grouped
         } else {
-            expanded.withFirstPageCoverFallback(repository)
+            grouped.withFirstPageCoverFallback(repository)
         }
         android.util.Log.d(
             "DetailsLoadUseCase",
@@ -508,5 +512,95 @@ class DetailsLoadUseCase @Inject constructor(
             spannable.removeSpan(span)
         }
         return spannable
+    }
+
+    /**
+     * Generic fix for sources that expose multi-episode/collection manga as separate entries
+     * (e.g. "Title 1", "Title 2" ... with no chapter list). When the current item looks like a
+     * numbered episode and has no chapters, search the same source for the base title and merge
+     * sibling entries into one chapter list in order. Conservative to avoid false merges.
+     */
+    private suspend fun mergeSplitSeriesEpisodesIfNeeded(
+        manga: Content,
+        repository: ContentRepository,
+    ): Content {
+        if (manga.isLocal) return manga
+        val type = manga.source.getContentType()
+        if (type == org.skepsun.kototoro.parsers.model.ContentType.VIDEO ||
+            type == org.skepsun.kototoro.parsers.model.ContentType.HENTAI_VIDEO ||
+            type == org.skepsun.kototoro.parsers.model.ContentType.NOVEL ||
+            type == org.skepsun.kototoro.parsers.model.ContentType.HENTAI_NOVEL
+        ) {
+            return manga
+        }
+        if (!manga.chapters.isNullOrEmpty()) return manga
+        val title = manga.title.trim()
+        val match = SERIES_EPISODE_SUFFIX.find(title) ?: return manga
+        val baseTitle = title.substring(0, match.range.first).trim().trimEnd('-', ':', '#').trim()
+        if (baseTitle.length < 3) return manga
+        val currentNumber = match.groupValues[1].toFloatOrNull() ?: return manga
+
+        val siblings = runCatchingCancellable {
+            val filter = ContentListFilter(query = baseTitle)
+            val sort = runCatchingCancellable { repository.sortOrders.firstOrNull() }.getOrNull()
+            repository.getList(0, sort, filter)
+        }.getOrNull().orEmpty()
+        if (siblings.isEmpty()) return manga
+
+        val grouped = siblings.mapNotNull { item ->
+            val itemTitle = item.title.trim()
+            val m = SERIES_EPISODE_SUFFIX.find(itemTitle) ?: return@mapNotNull null
+            val itemBase = itemTitle.substring(0, m.range.first).trim().trimEnd('-', ':', '#').trim()
+            if (!sameSeriesTitle(baseTitle, itemBase)) return@mapNotNull null
+            val number = m.groupValues[1].toFloatOrNull() ?: return@mapNotNull null
+            number to item
+        }.distinctBy { it.second.id }
+            .sortedBy { it.first }
+
+        // Require strong signal: at least 2 siblings and the current item must be part of the group.
+        if (grouped.size < 2) return manga
+        if (grouped.none { it.second.id == manga.id || it.second.url == manga.url }) return manga
+
+        val chapters = grouped.map { (number, item) ->
+            ContentChapter(
+                id = item.id,
+                title = item.title,
+                number = number,
+                volume = 0,
+                url = item.url,
+                scanlator = null,
+                uploadDate = 0L,
+                branch = null,
+                source = item.source,
+            )
+        }
+        android.util.Log.i(
+            DETAILS_TRACE_TAG,
+            "mergeSplitSeriesEpisodes: merged ${chapters.size} episodes for base='$baseTitle' current='$title'",
+        )
+        return manga.copy(
+            title = baseTitle,
+            chapters = chapters,
+        )
+    }
+
+    private fun sameSeriesTitle(base: String, candidate: String): Boolean {
+        val a = normalizeSeriesTitle(base)
+        val b = normalizeSeriesTitle(candidate)
+        return a.isNotEmpty() && a == b
+    }
+
+    private fun normalizeSeriesTitle(value: String): String {
+        return value.lowercase()
+            .replace('\u00A0', ' ')
+            .replace(Regex("[\\s\\p{Punct}]+"), " ")
+            .trim()
+    }
+
+    private companion object {
+        val SERIES_EPISODE_SUFFIX = Regex(
+            "(?:^|[\\s\\-\\:#\\(\\[])(?:episode|ep|ch(?:apter)?|part|vol(?:ume)?|no\\.?|#)?\\s*(\\d+(?:\\.\\d+)?)\\s*[\\)\\]]?$",
+            RegexOption.IGNORE_CASE,
+        )
     }
 }

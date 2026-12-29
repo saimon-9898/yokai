@@ -2,6 +2,13 @@
 
 See `CLAUDE.md` for comprehensive project architecture, dependency details, and module descriptions. This file focuses on gotchas and non-obvious constraints.
 
+## Active Task Context (read this first)
+
+- Current implementation plan: `docs/implementation-plans/universal-source-adaptation.md`
+- Goals: make the app adapt to ANY plugin/extension/source (video/manga/manhwa/novel) without per-plugin APK changes.
+- Key goals: universal source-driven filters/sort; video content-list UX (wowxxx/sextb-like) for all video plugins; PornhwaDB default metadata for manhwa with selected media source; generic manga series-episode grouping (Hentairead case).
+- Do not mark done until goals are verified. Update the plan doc as work progresses.
+
 ## Build, Test, and Development Commands
 Use the bundled wrappers and keep commands scoped:
 
