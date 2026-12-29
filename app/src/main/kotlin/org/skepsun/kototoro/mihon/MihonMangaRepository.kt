@@ -312,7 +312,7 @@ class MihonMangaRepository(
     @Volatile
     private var lastDynamicFilterNodes: List<org.skepsun.kototoro.core.source.SourceFilterNode> = emptyList()
 
-    fun getDynamicFilterNodes(): List<org.skepsun.kototoro.core.source.SourceFilterNode> = lastDynamicFilterNodes
+    override fun getDynamicFilterNodes(): List<org.skepsun.kototoro.core.source.SourceFilterNode> = lastDynamicFilterNodes
 
     override suspend fun getFilterOptions(): ContentListFilterOptions {
         val mihonFilters = try {

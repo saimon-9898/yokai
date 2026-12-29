@@ -20,7 +20,7 @@ object MihonFilterMapper {
     fun mapOptions(mihonFilters: FilterList, source: ContentSource): ContentListFilterOptions =
         mapOptions(snapshot(mihonFilters).nodes, source)
 
-    fun snapshot(mihonFilters: FilterList): Snapshot = Snapshot(mihonFilters)
+    internal fun snapshot(mihonFilters: FilterList): Snapshot = Snapshot(mihonFilters)
 
     fun mapOptions(nodes: List<SourceFilterNode>, source: ContentSource): ContentListFilterOptions {
         val projected = MihonFilterRules.options(nodes,
