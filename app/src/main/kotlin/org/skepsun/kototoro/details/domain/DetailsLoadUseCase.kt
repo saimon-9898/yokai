@@ -528,8 +528,9 @@ class DetailsLoadUseCase @Inject constructor(
         if (manga.source.name.contains("pornhwadb", ignoreCase = true)) return manga
 
         val pornhwaSource = runCatchingCancellable {
-            contentSourcesRepository.getEnabledSources().firstOrNull { source ->
-                source.name.contains("pornhwadb", ignoreCase = true)
+            val enabled = contentSourcesRepository.getEnabledSources()
+            enabled.firstOrNull { source ->
+                source.name.contains("pornhwadb", ignoreCase = true) || source.name.contains("pornhwa", ignoreCase = true)
             }
         }.getOrNull() ?: return manga
 
