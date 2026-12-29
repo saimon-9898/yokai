@@ -80,6 +80,9 @@ interface ContentRepository {
 
     suspend fun getFilterOptions(): ContentListFilterOptions
 
+    /** Dynamic Mihon/Aniyomi filter tree for sources that support it; empty by default. */
+    fun getDynamicFilterNodes(): List<org.skepsun.kototoro.core.source.SourceFilterNode> = emptyList()
+
     /**
      * 清空 [getFilterOptions] 的缓存（如果实现有缓存）。刷新过滤器面板前调用。
      */

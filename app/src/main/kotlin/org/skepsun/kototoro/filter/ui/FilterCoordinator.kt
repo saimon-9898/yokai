@@ -87,6 +87,8 @@ class FilterCoordinator internal constructor(
     private val currentListFilter = MutableStateFlow(ContentListFilter.EMPTY)
     private val currentSortOrder = MutableStateFlow(restoreSortOrder(settings))
     private val selectedSavedFilterIds = MutableStateFlow<Set<Int>>(emptySet())
+    private var lastDynamicSelectedKeys: Set<String> = emptySet()
+    private var lastDynamicExcludedKeys: Set<String> = emptySet()
 
     private fun restoreSortOrder(settings: AppSettings): SortOrder {
         val saved = runCatching { settings.getSourceSortOrder(repository.source) }.getOrNull()
@@ -105,11 +107,15 @@ class FilterCoordinator internal constructor(
         }
     }
     private val filterRefreshTrigger = MutableStateFlow(0)
+    private val _dynamicFilterNodes = MutableStateFlow<List<org.skepsun.kototoro.core.source.SourceFilterNode>>(emptyList())
+    val dynamicFilterNodes: StateFlow<List<org.skepsun.kototoro.core.source.SourceFilterNode>> = _dynamicFilterNodes
     private val filterOptions: StateFlow<Result<ContentListFilterOptions>> = filterRefreshTrigger.flatMapLatest {
         flow {
-            emit(runCatchingCancellable { repository.getFilterOptions() })
+            val result = runCatchingCancellable { repository.getFilterOptions() }
+            _dynamicFilterNodes.value = repository.getDynamicFilterNodes()
+            emit(result)
         }
-    }.stateIn(coroutineScope, SharingStarted.Lazily, Result.success(ContentListFilterOptions()))
+    }.stateIn(coroutineScope, SharingStarted.Eagerly, Result.success(ContentListFilterOptions()))
 
     val capabilities = repository.filterCapabilities
 
@@ -338,9 +344,27 @@ class FilterCoordinator internal constructor(
         )
     }.stateIn(coroutineScope, SharingStarted.Lazily, FilterProperty.EMPTY)
 
+    fun applyDynamicFilterNodes(original: List<org.skepsun.kototoro.core.source.SourceFilterNode>, draft: List<org.skepsun.kototoro.core.source.SourceFilterNode>) {
+        val (selectedKeys, excludedKeys) = org.skepsun.kototoro.core.source.MihonFilterRules.keysForDynamicChanges(
+            original,
+            org.skepsun.kototoro.core.source.MihonFilterRules.diffDynamicFilters(original, draft),
+        )
+        // Replace only keys previously managed by dynamic filters; keep other tags intact.
+        val base = currentListFilter.value
+        val keptSelected = base.tags.filterNot { it.key in lastDynamicSelectedKeys }.toMutableSet()
+        val keptExcluded = base.tagsExclude.filterNot { it.key in lastDynamicExcludedKeys }.toMutableSet()
+        selectedKeys.forEach { keptSelected += ContentTag(it, it, repository.source) }
+        excludedKeys.forEach { keptExcluded += ContentTag(it, it, repository.source) }
+        lastDynamicSelectedKeys = selectedKeys
+        lastDynamicExcludedKeys = excludedKeys
+        setAdjusted(base.copy(tags = keptSelected, tagsExclude = keptExcluded))
+    }
+
     fun reset() {
         currentListFilter.value = ContentListFilter.EMPTY
         selectedSavedFilterIds.value = emptySet()
+        lastDynamicSelectedKeys = emptySet()
+        lastDynamicExcludedKeys = emptySet()
         refreshFilters()
     }
 

@@ -17,8 +17,13 @@ import org.skepsun.kototoro.parsers.model.ContentTagGroup
 
 /** Android ABI adapter; tag/group/state rules are shared with the JVM source host. */
 object MihonFilterMapper {
-    fun mapOptions(mihonFilters: FilterList, source: ContentSource): ContentListFilterOptions {
-        val projected = MihonFilterRules.options(Snapshot(mihonFilters).nodes,
+    fun mapOptions(mihonFilters: FilterList, source: ContentSource): ContentListFilterOptions =
+        mapOptions(snapshot(mihonFilters).nodes, source)
+
+    fun snapshot(mihonFilters: FilterList): Snapshot = Snapshot(mihonFilters)
+
+    fun mapOptions(nodes: List<SourceFilterNode>, source: ContentSource): ContentListFilterOptions {
+        val projected = MihonFilterRules.options(nodes,
             SourceRef(source.name, source.locale, source.contentType.name))
         fun tags(values: Set<org.skepsun.kototoro.core.source.SourceTag>) =
             values.mapTo(linkedSetOf()) { ContentTag(it.title, it.key, source) }
@@ -59,7 +64,7 @@ object MihonFilterMapper {
             resolve(kotoFilter.tagsExclude)).forEach(snapshot::apply)
     }
 
-    private class Snapshot(filters: FilterList) {
+    internal class Snapshot(filters: FilterList) {
         private val native = linkedMapOf<String, Filter<*>>()
         val nodes = filters.mapIndexed { index, filter -> project(filter, listOf(index)) }
 

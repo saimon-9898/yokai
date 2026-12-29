@@ -309,16 +309,29 @@ class MihonMangaRepository(
         }
     }
 
+    @Volatile
+    private var lastDynamicFilterNodes: List<org.skepsun.kototoro.core.source.SourceFilterNode> = emptyList()
+
+    fun getDynamicFilterNodes(): List<org.skepsun.kototoro.core.source.SourceFilterNode> = lastDynamicFilterNodes
+
     override suspend fun getFilterOptions(): ContentListFilterOptions {
         val mihonFilters = try {
             withMihonSourceContext {
                 mihonSource.getFilterList()
             }
         } catch (e: Exception) {
-            FilterList()
+            android.util.Log.w(TAG, "getFilterList() failed for ${source.name}", e)
+            lastDynamicFilterNodes = emptyList()
+            return MihonFilterMapper.mapOptions(FilterList(), source)
         }
 
-        return MihonFilterMapper.mapOptions(mihonFilters, source)
+        val nodes = MihonFilterMapper.snapshot(mihonFilters).nodes
+        lastDynamicFilterNodes = nodes
+        return MihonFilterMapper.mapOptions(nodes, source)
+    }
+
+    override fun invalidateFilterOptions() {
+        lastDynamicFilterNodes = emptyList()
     }
 
     private fun ContentListFilter.toMihonFilterList(): FilterList {

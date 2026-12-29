@@ -109,6 +109,7 @@ fun FilterSheetRoute(
     val yearRangeProperty by filter.yearRange.collectAsStateWithLifecycle()
     val globalTagBlacklist by filter.globalTagBlacklist.collectAsStateWithLifecycle()
     val hideInLibrary by filter.hideInLibrary.collectAsStateWithLifecycle()
+    val dynamicFilterNodes by filter.dynamicFilterNodes.collectAsStateWithLifecycle()
     var pendingSaveName by remember { mutableStateOf<String?>(null) }
     var pendingRenameFilter by remember { mutableStateOf<PersistableFilter?>(null) }
     var pendingOverwriteName by remember { mutableStateOf<String?>(null) }
@@ -117,6 +118,7 @@ fun FilterSheetRoute(
     val resources = context.resources
 
     LaunchedEffect(Unit) {
+        filter.refreshFilters()
         if (applyAutoSavedFilters) {
             savedFiltersProperty.availableItems
                 .filter { it.autoEnabled && it !in savedFiltersProperty.selectedItems }
@@ -184,6 +186,8 @@ fun FilterSheetRoute(
         resolveLocaleLabel = { locale -> locale.getDisplayName(context) },
         textInputValue = filter::getTextInputValue,
         textInputLabel = filter::getTextInputLabel,
+        dynamicFilterNodes = dynamicFilterNodes,
+        onApplyDynamicFilterNodes = filter::applyDynamicFilterNodes,
     )
 
     pendingSaveName?.let { initialName ->
@@ -433,6 +437,8 @@ private fun FilterSheetContent(
     resolveLocaleLabel: (Locale?) -> String,
     textInputValue: (ContentTag) -> String?,
     textInputLabel: (ContentTag) -> String,
+    dynamicFilterNodes: List<org.skepsun.kototoro.core.source.SourceFilterNode> = emptyList(),
+    onApplyDynamicFilterNodes: (List<org.skepsun.kototoro.core.source.SourceFilterNode>, List<org.skepsun.kototoro.core.source.SourceFilterNode>) -> Unit = { _, _ -> },
 ) {
     val scrollState = rememberScrollState()
     var sortExpanded by remember { mutableStateOf(false) }
@@ -497,29 +503,36 @@ private fun FilterSheetContent(
                 )
             }
 
-            TagGroupsSection(
-                title = LocalContext.current.getString(R.string.genres),
-                property = tagsProperty,
-                excludeMode = false,
-                resolveErrorMessage = resolveErrorMessage,
-                textInputValue = textInputValue,
-                textInputLabel = textInputLabel,
-                onToggleTag = onToggleTag,
-                onTextInputTagClick = onTextInputTagClick,
-                onOpenTagCatalog = onOpenTagCatalog,
-            )
+            if (dynamicFilterNodes.isNotEmpty()) {
+                DynamicSourceFiltersSection(
+                    nodes = dynamicFilterNodes,
+                    onApply = onApplyDynamicFilterNodes,
+                )
+            } else {
+                TagGroupsSection(
+                    title = LocalContext.current.getString(R.string.genres),
+                    property = tagsProperty,
+                    excludeMode = false,
+                    resolveErrorMessage = resolveErrorMessage,
+                    textInputValue = textInputValue,
+                    textInputLabel = textInputLabel,
+                    onToggleTag = onToggleTag,
+                    onTextInputTagClick = onTextInputTagClick,
+                    onOpenTagCatalog = onOpenTagCatalog,
+                )
 
-            TagGroupsSection(
-                title = LocalContext.current.getString(R.string.genres_exclude),
-                property = tagsExcludedProperty,
-                excludeMode = true,
-                resolveErrorMessage = resolveErrorMessage,
-                textInputValue = textInputValue,
-                textInputLabel = textInputLabel,
-                onToggleTag = onToggleTag,
-                onTextInputTagClick = onTextInputTagClick,
-                onOpenTagCatalog = onOpenTagCatalog,
-            )
+                TagGroupsSection(
+                    title = LocalContext.current.getString(R.string.genres_exclude),
+                    property = tagsExcludedProperty,
+                    excludeMode = true,
+                    resolveErrorMessage = resolveErrorMessage,
+                    textInputValue = textInputValue,
+                    textInputLabel = textInputLabel,
+                    onToggleTag = onToggleTag,
+                    onTextInputTagClick = onTextInputTagClick,
+                    onOpenTagCatalog = onOpenTagCatalog,
+                )
+            }
 
             SavedFiltersSection(
                 property = savedFiltersProperty,
@@ -1285,4 +1298,205 @@ private fun CompactFilterChip(
         trailingIcon = trailingIcon,
         label = label,
     )
+}
+
+@Composable
+private fun DynamicSourceFiltersSection(
+    nodes: List<org.skepsun.kototoro.core.source.SourceFilterNode>,
+    onApply: (List<org.skepsun.kototoro.core.source.SourceFilterNode>, List<org.skepsun.kototoro.core.source.SourceFilterNode>) -> Unit,
+) {
+    val original = remember(nodes) { nodes }
+    var draft by remember(nodes) { mutableStateOf(nodes) }
+    val hasChanges = draft != original
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+            text = LocalContext.current.getString(R.string.filter),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+        )
+        draft.forEachIndexed { index, node ->
+            DynamicFilterNode(
+                node = node,
+                onChange = { updated ->
+                    draft = draft.toMutableList().also { it[index] = updated }
+                },
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = {
+                    draft = original
+                    onApply(original, original)
+                },
+                enabled = hasChanges,
+            ) { Text(LocalContext.current.getString(R.string.reset)) }
+            OutlinedButton(
+                onClick = { onApply(original, draft) },
+                enabled = hasChanges,
+            ) { Text(LocalContext.current.getString(R.string.apply)) }
+        }
+    }
+}
+
+@Composable
+private fun DynamicFilterNode(
+    node: org.skepsun.kototoro.core.source.SourceFilterNode,
+    onChange: (org.skepsun.kototoro.core.source.SourceFilterNode) -> Unit,
+) {
+    when (node.kind) {
+        org.skepsun.kototoro.core.source.SourceFilterKind.HEADER -> {
+            Text(
+                text = node.name,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
+        org.skepsun.kototoro.core.source.SourceFilterKind.SEPARATOR -> {
+            HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+        }
+        org.skepsun.kototoro.core.source.SourceFilterKind.CHECKBOX -> {
+            val checked = (node.state as? org.skepsun.kototoro.core.source.SourceFilterValue.Toggle)?.value == true
+            CompactFilterChip(
+                selected = checked,
+                onClick = { onChange(node.copy(state = org.skepsun.kototoro.core.source.SourceFilterValue.Toggle(!checked))) },
+                label = { Text(node.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            )
+        }
+        org.skepsun.kototoro.core.source.SourceFilterKind.TRISTATE -> {
+            val tri = (node.state as? org.skepsun.kototoro.core.source.SourceFilterValue.TriState)?.value
+                ?: org.skepsun.kototoro.core.source.SourceTriState.IGNORE
+            val label = when (tri) {
+                org.skepsun.kototoro.core.source.SourceTriState.IGNORE -> node.name
+                org.skepsun.kototoro.core.source.SourceTriState.INCLUDE -> "✓ ${node.name}"
+                org.skepsun.kototoro.core.source.SourceTriState.EXCLUDE -> "✕ ${node.name}"
+            }
+            val selected = tri != org.skepsun.kototoro.core.source.SourceTriState.IGNORE
+            CompactFilterChip(
+                selected = selected,
+                onClick = {
+                    val next = when (tri) {
+                        org.skepsun.kototoro.core.source.SourceTriState.IGNORE -> org.skepsun.kototoro.core.source.SourceTriState.INCLUDE
+                        org.skepsun.kototoro.core.source.SourceTriState.INCLUDE -> org.skepsun.kototoro.core.source.SourceTriState.EXCLUDE
+                        org.skepsun.kototoro.core.source.SourceTriState.EXCLUDE -> org.skepsun.kototoro.core.source.SourceTriState.IGNORE
+                    }
+                    onChange(node.copy(state = org.skepsun.kototoro.core.source.SourceFilterValue.TriState(next)))
+                },
+                label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            )
+        }
+        org.skepsun.kototoro.core.source.SourceFilterKind.TEXT -> {
+            val value = (node.state as? org.skepsun.kototoro.core.source.SourceFilterValue.Text)?.value.orEmpty()
+            OutlinedTextField(
+                value = value,
+                onValueChange = { onChange(node.copy(state = org.skepsun.kototoro.core.source.SourceFilterValue.Text(it))) },
+                label = { Text(node.name) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        org.skepsun.kototoro.core.source.SourceFilterKind.SELECT -> {
+            val selectedIndex = (node.state as? org.skepsun.kototoro.core.source.SourceFilterValue.Choice)?.index ?: 0
+            if (node.values.size <= 6) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(node.name, style = MaterialTheme.typography.labelLarge)
+                    ChoiceChipFlow {
+                        node.values.forEachIndexed { i, option ->
+                            CompactFilterChip(
+                                selected = i == selectedIndex,
+                                onClick = { onChange(node.copy(state = org.skepsun.kototoro.core.source.SourceFilterValue.Choice(i))) },
+                                label = { Text(option, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            )
+                        }
+                    }
+                }
+            } else {
+                var expanded by remember(node.id) { mutableStateOf(false) }
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(node.name, style = MaterialTheme.typography.labelLarge)
+                    Box {
+                        OutlinedButton(onClick = { expanded = true }) {
+                            Text(node.values.getOrNull(selectedIndex) ?: node.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                            node.values.forEachIndexed { i, option ->
+                                TvDropdownMenuItem(
+                                    text = { Text(option, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    onClick = {
+                                        expanded = false
+                                        onChange(node.copy(state = org.skepsun.kototoro.core.source.SourceFilterValue.Choice(i)))
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        org.skepsun.kototoro.core.source.SourceFilterKind.SORT -> {
+            val sort = node.state as? org.skepsun.kototoro.core.source.SourceFilterValue.Sort
+            val selectedIndex = sort?.index ?: 0
+            val ascending = sort?.ascending ?: true
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(node.name, style = MaterialTheme.typography.labelLarge)
+                ChoiceChipFlow {
+                    node.values.forEachIndexed { i, option ->
+                        val selected = i == selectedIndex
+                        val arrow = if (!selected) "" else if (ascending) " ↑" else " ↓"
+                        CompactFilterChip(
+                            selected = selected,
+                            onClick = {
+                                val nextAsc = if (selected) !ascending else ascending
+                                onChange(node.copy(state = org.skepsun.kototoro.core.source.SourceFilterValue.Sort(i, nextAsc)))
+                            },
+                            label = { Text(option + arrow, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        )
+                    }
+                }
+            }
+        }
+        org.skepsun.kototoro.core.source.SourceFilterKind.GROUP -> {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                Text(node.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                val chipKids = node.children.filter { it.kind == org.skepsun.kototoro.core.source.SourceFilterKind.TRISTATE || it.kind == org.skepsun.kototoro.core.source.SourceFilterKind.CHECKBOX }
+                val otherKids = node.children.filter { it.kind != org.skepsun.kototoro.core.source.SourceFilterKind.TRISTATE && it.kind != org.skepsun.kototoro.core.source.SourceFilterKind.CHECKBOX }
+                if (chipKids.isNotEmpty()) {
+                    ChoiceChipFlow {
+                        node.children.forEachIndexed { childIndex, child ->
+                            if (child.kind == org.skepsun.kototoro.core.source.SourceFilterKind.TRISTATE || child.kind == org.skepsun.kototoro.core.source.SourceFilterKind.CHECKBOX) {
+                                DynamicFilterNode(
+                                    node = child,
+                                    onChange = { updatedChild ->
+                                        val kids = node.children.toMutableList()
+                                        kids[childIndex] = updatedChild
+                                        onChange(node.copy(children = kids))
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+                node.children.forEachIndexed { childIndex, child ->
+                    if (child.kind != org.skepsun.kototoro.core.source.SourceFilterKind.TRISTATE && child.kind != org.skepsun.kototoro.core.source.SourceFilterKind.CHECKBOX) {
+                        DynamicFilterNode(
+                            node = child,
+                            onChange = { updatedChild ->
+                                val kids = node.children.toMutableList()
+                                kids[childIndex] = updatedChild
+                                onChange(node.copy(children = kids))
+                            },
+                        )
+                    }
+                }
+            }
+        }
+        else -> {
+            Text(
+                text = "${node.name} (unsupported filter)",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
 }
