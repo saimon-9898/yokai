@@ -42,6 +42,7 @@ import org.skepsun.kototoro.core.image.JxlImageDecoder
 import org.skepsun.kototoro.core.image.CbzFetcher
 import org.skepsun.kototoro.core.image.PdfPageFetcher
 import org.skepsun.kototoro.core.image.VideoFrameFetcher
+import org.skepsun.kototoro.core.image.ResilientContentUriFetcher
 import org.skepsun.kototoro.core.image.ContentSourceHeaderInterceptor
 import org.skepsun.kototoro.core.image.TVBoxSearchCoverFetcher
 import org.skepsun.kototoro.core.image.ImageFailureSuppressingInterceptor

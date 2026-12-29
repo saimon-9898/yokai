@@ -112,7 +112,7 @@ private class ResilientLocalDataSource(
 				if (f.isFile) return f
 			}
 			null
-		}?.let { return it }
+		}
 		// Try extracting raw path from common document URI shapes
 		val path = uri.path.orEmpty()
 		val marker = "/document/primary:"

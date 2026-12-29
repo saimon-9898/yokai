@@ -275,7 +275,7 @@ class VideoFrameFetcher(
         }
 
         private fun resolveLocalFile(context: Context, uri: Uri): java.io.File? {
-            if (uri.scheme == "file") return uri.path?.let(::java.io.File)?.takeIf { it.isFile }
+            if (uri.scheme == "file") return uri.path?.let { java.io.File(it) }?.takeIf { it.isFile }
             runCatching {
                 context.contentResolver.query(uri, arrayOf(android.provider.MediaStore.MediaColumns.DATA), null, null, null)?.use { c ->
                     if (c.moveToFirst()) {
