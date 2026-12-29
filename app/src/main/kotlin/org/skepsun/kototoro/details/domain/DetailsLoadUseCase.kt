@@ -625,18 +625,27 @@ class DetailsLoadUseCase @Inject constructor(
             return manga
         }
         if ((manga.chapters?.size ?: 0) >= 2) return manga
-        val parsed = SeriesEpisodeGrouping.parseEpisodeSuffix(manga.title) ?: return manga
-        val baseTitle = parsed.baseTitle
+        // Numbered entry ("... 1") or the unnumbered base entry itself ("Hametsu no Itte",
+        // treated as episode 0 when numbered siblings exist). Language markers are
+        // stripped for the base, so multi-language variants search as one work.
+        val parsed = SeriesEpisodeGrouping.parseEpisodeSuffix(manga.title)
+        val baseTitle = parsed?.baseTitle ?: SeriesEpisodeGrouping.seriesBaseTitle(manga.title)
         if (baseTitle.length < 3) return manga
 
         val sort = runCatchingCancellable { repository.sortOrders.firstOrNull() }.getOrNull()
         // Full base first (exact source search), then progressively looser fallbacks for
         // sources whose search chokes on punctuation. Bounded: <= 3 queries x 5 pages.
-        val queries = listOf(
-            baseTitle,
-            baseTitle.substringBefore(',').trim(),
-            baseTitle.replace(Regex("[\\p{Punct}]+"), " ").replace(Regex("\\s+"), " ").trim(),
-        ).filter { it.length >= 3 }.distinct()
+        // An unnumbered entry gets a single exact-title search: enough to prove whether
+        // numbered siblings exist, without extra requests on ordinary one-chapter titles.
+        val queries = if (parsed == null) {
+            listOf(baseTitle)
+        } else {
+            listOf(
+                baseTitle,
+                baseTitle.substringBefore(',').trim(),
+                baseTitle.replace(Regex("[\\p{Punct}]+"), " ").replace(Regex("\\s+"), " ").trim(),
+            ).filter { it.length >= 3 }.distinct()
+        }
 
         for (query in queries) {
             val siblings = searchSeriesSiblings(repository, query, sort)
@@ -651,8 +660,8 @@ class DetailsLoadUseCase @Inject constructor(
                 idOf = Content::id,
             ) ?: continue
 
-            val chapters = grouped.take(MAX_SERIES_EPISODES).map { (number, item) ->
-                resolveSeriesEpisodeChapter(item, number, repository)
+            val chapters = grouped.take(MAX_SERIES_EPISODES).map { episode ->
+                resolveSeriesEpisodeChapter(episode.candidate, episode.episodeNumber, episode.language, repository)
             }.distinctBy { it.url }
             if (chapters.size < 2) continue
             android.util.Log.i(
@@ -714,6 +723,7 @@ class DetailsLoadUseCase @Inject constructor(
     private suspend fun resolveSeriesEpisodeChapter(
         item: Content,
         episodeNumber: Float,
+        language: DetectedLanguage?,
         repository: ContentRepository,
     ): ContentChapter {
         val resolved = runCatchingCancellable { repository.getDetails(item) }.getOrNull()
@@ -722,6 +732,9 @@ class DetailsLoadUseCase @Inject constructor(
             return onlyChapter.copy(
                 number = episodeNumber,
                 title = item.title,
+                // Detected language becomes the chapter branch, so the details chapter
+                // list groups languages (and lets the reader switch between them).
+                branch = language?.label ?: onlyChapter.branch,
             )
         }
         return ContentChapter(
@@ -732,7 +745,7 @@ class DetailsLoadUseCase @Inject constructor(
             url = item.url,
             scanlator = null,
             uploadDate = 0L,
-            branch = null,
+            branch = language?.label,
             source = item.source,
         )
     }
