@@ -32,13 +32,13 @@ object AniyomiFilterMapper {
                                 is AnimeFilter.Select<*> -> {
                                     val selectTags = mapFilterToTags(subItem, filter.name, source)
                                     if (selectTags.isNotEmpty()) {
-                                        tagGroups.add(ContentTagGroup("${filter.name} - ${subItem.name}", selectTags.toSet()))
+                                        tagGroups.add(ContentTagGroup("${filter.name} - ${subItem.name}", selectTags.toSet(), isExclusive = true))
                                     }
                                 }
                                 is AnimeFilter.Sort -> {
                                     val sortTags = mapFilterToTags(subItem, filter.name, source)
                                     if (sortTags.isNotEmpty()) {
-                                        tagGroups.add(ContentTagGroup("${filter.name} - ${subItem.name}", sortTags.toSet()))
+                                        tagGroups.add(ContentTagGroup("${filter.name} - ${subItem.name}", sortTags.toSet(), isExclusive = true))
                                     }
                                 }
                                 is AnimeFilter.Group<*> -> {
@@ -158,10 +158,12 @@ object AniyomiFilterMapper {
                 }
             }
             is AnimeFilter.Sort -> {
+                var matched = false
                 filter.values.forEachIndexed { index, value ->
                     val key = "$PREFIX_SORT$prefix${filter.name}/$value"
-                    if (key in selectedTags) {
-                        filter.state = AnimeFilter.Sort.Selection(index, filter.state?.ascending ?: false)
+                    if (!matched && key in selectedTags) {
+                        filter.state = AnimeFilter.Sort.Selection(index, filter.state?.ascending ?: true)
+                        matched = true
                     }
                 }
             }
