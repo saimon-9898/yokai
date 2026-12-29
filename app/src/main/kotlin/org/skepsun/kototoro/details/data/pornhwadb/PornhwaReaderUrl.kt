@@ -3,6 +3,13 @@ package org.skepsun.kototoro.details.data.pornhwadb
 object PornhwaReaderUrl {
     private val SERIES_RE = Regex("""https?://(?:www\.)?pornhwareader\.com/series/(\d+)/([^/?#]+)""", RegexOption.IGNORE_CASE)
 
+    // Known PornhwaDB slug -> PornhwaReader series id mapping.
+    private val KNOWN_SERIES_IDS = mapOf(
+        "secret-class" to "16",
+    )
+
+    fun knownReaderSeriesId(slug: String): String? = KNOWN_SERIES_IDS[slug.lowercase()]
+
     fun seriesIdAndSlug(url: String): Pair<String, String>? {
         val m = SERIES_RE.find(url) ?: return null
         return m.groupValues[1] to m.groupValues[2]
