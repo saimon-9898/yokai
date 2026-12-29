@@ -537,7 +537,10 @@ class DetailsLoadUseCase @Inject constructor(
             enabled.firstOrNull { source ->
                 source.name.contains("pornhwadb", ignoreCase = true) || source.name.contains("pornhwa", ignoreCase = true)
             }
-        }.getOrNull() ?: return manga
+        }.getOrNull()
+        if (pornhwaSource == null) {
+            return enrichFromBuiltInPornhwaDb(manga)
+        }
 
         val metaRepo = runCatchingCancellable { mangaRepositoryFactory.create(pornhwaSource) }.getOrNull() ?: return manga
         val query = manga.title.trim().takeIf { it.length >= 2 } ?: return manga
@@ -596,6 +599,43 @@ class DetailsLoadUseCase @Inject constructor(
             rating = if (manga.rating > 0f) manga.rating else metaDetails.rating,
             chapters = mergedChapters,
         )
+    }
+
+    private suspend fun enrichFromBuiltInPornhwaDb(manga: Content): Content {
+        val query = manga.title.trim().takeIf { it.length >= 2 } ?: return manga
+        val slug = query.lowercase()
+            .replace(Regex("""[^a-z0-9\s-]"""), "")
+            .trim()
+            .replace(Regex("""\s+"""), "-")
+            .takeIf { it.length >= 2 } ?: return manga
+        val meta = runCatchingCancellable {
+            val client = okhttp3.OkHttpClient.Builder().build()
+            org.skepsun.kototoro.details.data.pornhwadb.PornhwaDbMetadataService(client)
+                .fetchBySlug(slug)
+        }.getOrNull() ?: return manga
+
+        val mergedTags = (meta.tags.map { tag ->
+            org.skepsun.kototoro.parsers.model.ContentTag(title = tag, key = tag.lowercase().replace(' ', '-'), source = manga.source)
+        } + manga.tags).distinctBy { it.key.lowercase() }.toSet()
+        val mergedDescription = when {
+            !manga.description.isNullOrBlank() -> meta.descriptionLike() + "\n\n" + manga.description
+            else -> meta.descriptionLike()
+        }.trim().ifBlank { manga.description }
+        android.util.Log.i(DETAILS_TRACE_TAG, "enrichHentaiMetadata: built-in PornhwaDB metadata applied for '${manga.title}' -> '${meta.title}'")
+        return manga.copy(
+            description = mergedDescription,
+            tags = mergedTags,
+            rating = if (manga.rating > 0f) manga.rating else (meta.rating?.substringBefore('/')?.trim()?.toFloatOrNull()?.div(5f) ?: manga.rating),
+            chapters = manga.chapters,
+        )
+    }
+
+    private fun org.skepsun.kototoro.details.data.pornhwadb.PornhwaDbMetadata.descriptionLike(): String = buildString {
+        rating?.let { append("Rating: ").append(it) }
+        if (characters.isNotEmpty()) {
+            if (isNotEmpty()) append('\n')
+            append("Characters: ").append(characters.joinToString { it.name })
+        }
     }
 
     /**
