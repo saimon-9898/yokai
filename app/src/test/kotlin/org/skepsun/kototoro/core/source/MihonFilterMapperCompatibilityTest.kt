@@ -4,6 +4,11 @@ import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
+import org.skepsun.kototoro.core.source.MihonFilterRules
+import org.skepsun.kototoro.core.source.SourceFilterKind
+import org.skepsun.kototoro.core.source.SourceFilterNode
+import org.skepsun.kototoro.core.source.SourceFilterValue
+import org.skepsun.kototoro.core.source.SourceTriState
 import org.skepsun.kototoro.mihon.MihonFilterMapper
 import org.skepsun.kototoro.parsers.model.ContentListFilter
 import org.skepsun.kototoro.parsers.model.ContentTag
@@ -117,6 +122,80 @@ class MihonFilterMapperCompatibilityTest {
             ContentListFilter(tags = setOf(detailsTag)), protocolTestSource)
         assertFalse(doujinshi.state)
         assertTrue(multiWork.state)
+    }
+
+    private fun node(index: Int, name: String, kind: SourceFilterKind,
+        state: SourceFilterValue? = null, values: List<String> = emptyList(),
+        children: List<SourceFilterNode> = emptyList()) =
+        SourceFilterNode(MihonFilterRules.nodeId(listOf(index), kind, name), name, kind, state, values, children)
+
+    @Test
+    fun `draft diff converts back to identical legacy tag keys for every kind`() {
+        val flagId = MihonFilterRules.nodeId(listOf(1), SourceFilterKind.CHECKBOX, "Flag")
+        val genreId = MihonFilterRules.nodeId(listOf(2), SourceFilterKind.TRISTATE, "Genre")
+        val choiceId = MihonFilterRules.nodeId(listOf(3), SourceFilterKind.SELECT, "Choice")
+        val sortId = MihonFilterRules.nodeId(listOf(4), SourceFilterKind.SORT, "Order")
+        val tagsId = MihonFilterRules.nodeId(listOf(5), SourceFilterKind.TEXT, "Tags")
+        val doujinshiId = MihonFilterRules.nodeId(listOf(6, 0), SourceFilterKind.CHECKBOX, "Doujinshi")
+        val mangaId = MihonFilterRules.nodeId(listOf(6, 1), SourceFilterKind.CHECKBOX, "Manga")
+        val original = listOf(
+            node(0, "General", SourceFilterKind.HEADER),
+            node(1, "Flag", SourceFilterKind.CHECKBOX, SourceFilterValue.Toggle(false)),
+            node(2, "Genre", SourceFilterKind.TRISTATE, SourceFilterValue.TriState(SourceTriState.IGNORE)),
+            node(3, "Choice", SourceFilterKind.SELECT, SourceFilterValue.Choice(0), listOf("Alpha", "Beta")),
+            node(4, "Order", SourceFilterKind.SORT, SourceFilterValue.Sort(0, true), listOf("Name", "Date")),
+            node(5, "Tags", SourceFilterKind.TEXT, SourceFilterValue.Text("")),
+            node(6, "Types", SourceFilterKind.GROUP, children = listOf(
+                SourceFilterNode(doujinshiId, "Doujinshi", SourceFilterKind.CHECKBOX, SourceFilterValue.Toggle(false)),
+                SourceFilterNode(MihonFilterRules.nodeId(listOf(6, 1), SourceFilterKind.CHECKBOX, "Manga"),
+                    "Manga", SourceFilterKind.CHECKBOX, SourceFilterValue.Toggle(true)),
+            )),
+        )
+        val draft = listOf(
+            original[0],
+            node(1, "Flag", SourceFilterKind.CHECKBOX, SourceFilterValue.Toggle(true)),
+            node(2, "Genre", SourceFilterKind.TRISTATE, SourceFilterValue.TriState(SourceTriState.EXCLUDE)),
+            node(3, "Choice", SourceFilterKind.SELECT, SourceFilterValue.Choice(1), listOf("Alpha", "Beta")),
+            node(4, "Order", SourceFilterKind.SORT, SourceFilterValue.Sort(1, false), listOf("Name", "Date")),
+            node(5, "Tags", SourceFilterKind.TEXT, SourceFilterValue.Text("Some Tag")),
+            node(6, "Types", SourceFilterKind.GROUP, children = listOf(
+                SourceFilterNode(doujinshiId, "Doujinshi", SourceFilterKind.CHECKBOX, SourceFilterValue.Toggle(true)),
+                SourceFilterNode(MihonFilterRules.nodeId(listOf(6, 1), SourceFilterKind.CHECKBOX, "Manga"),
+                    "Manga", SourceFilterKind.CHECKBOX, SourceFilterValue.Toggle(false)),
+            )),
+        )
+
+        val diff = MihonFilterRules.diffDynamicFilters(original, draft)
+        assertEquals(setOf(flagId, genreId, choiceId, sortId, tagsId, doujinshiId, mangaId),
+            diff.map { it.id }.toSet())
+
+        val (selected, excluded) = MihonFilterRules.keysForDynamicChanges(original, diff)
+        assertEquals(setOf("top:Flag", "top:Choice/Beta", "sort-desc:top:Order/Date",
+            "text:top:Tags=Some Tag", "Types/Doujinshi"), selected)
+        assertEquals(setOf("top:Genre"), excluded)
+
+        // The legacy path must read those keys back into the same typed states.
+        val legacy = MihonFilterRules.changes(original, selected, excluded).associateBy { it.id }
+        assertEquals(SourceFilterValue.Toggle(true), legacy.getValue(flagId).value)
+        assertEquals(SourceFilterValue.TriState(SourceTriState.EXCLUDE), legacy.getValue(genreId).value)
+        assertEquals(SourceFilterValue.Choice(1), legacy.getValue(choiceId).value)
+        assertEquals(SourceFilterValue.Sort(1, false), legacy.getValue(sortId).value)
+        assertEquals(SourceFilterValue.Text("Some Tag"), legacy.getValue(tagsId).value)
+        assertEquals(SourceFilterValue.Toggle(true), legacy.getValue(doujinshiId).value)
+    }
+
+    @Test
+    fun `diff handles very large select lists and ignores shape changes`() {
+        val values = (0 until 1500).map { "Option $it" }
+        val original = listOf(node(0, "Big", SourceFilterKind.SELECT, SourceFilterValue.Choice(0), values))
+        val draft = listOf(node(0, "Big", SourceFilterKind.SELECT, SourceFilterValue.Choice(1499), values))
+        val (selected, _) = MihonFilterRules.keysForDynamicChanges(
+            original, MihonFilterRules.diffDynamicFilters(original, draft))
+        assertEquals(setOf("top:Big/Option 1499"), selected)
+
+        val reshaped = listOf(node(0, "Big", SourceFilterKind.TEXT, SourceFilterValue.Text("x")))
+        assertTrue(MihonFilterRules.diffDynamicFilters(original, reshaped).isEmpty())
+        assertTrue(MihonFilterRules.diffDynamicFilters(original, original).isEmpty())
     }
 
     @Test

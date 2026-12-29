@@ -140,6 +140,81 @@ object MihonFilterRules {
         return result.values.toList()
     }
 
+    /**
+     * Typed changes between the source's original filter tree and an edited draft copy.
+     * The draft must keep the same tree shape (ids/kinds/order); only states may differ.
+     * Nodes whose shape changed contribute no change (the UI must never reorder or
+     * recreate the source's filters).
+     */
+    fun diffDynamicFilters(
+        original: List<SourceFilterNode>,
+        draft: List<SourceFilterNode>,
+    ): List<SourceFilterChange> {
+        val draftById = flatten(draft).associateBy { it.id }
+        return flatten(original).mapNotNull { node ->
+            val edited = draftById[node.id] ?: return@mapNotNull null
+            if (edited.kind != node.kind || edited.state == node.state) {
+                null
+            } else {
+                SourceFilterChange(node.id, edited.state)
+            }
+        }
+    }
+
+    /**
+     * Inverse of the key encoding in [tags]/[changes]: turns typed dynamic changes
+     * back into the legacy selected/excluded tag-key sets, so a request built from a
+     * draft tree is byte-identical to one built from the equivalent tag selections.
+     */
+    fun keysForDynamicChanges(
+        nodes: List<SourceFilterNode>,
+        changes: List<SourceFilterChange>,
+    ): Pair<Set<String>, Set<String>> {
+        val byId = changes.associateBy { it.id }
+        val selected = linkedSetOf<String>()
+        val excluded = linkedSetOf<String>()
+        fun walk(node: SourceFilterNode, parent: String?) {
+            val prefix = parent?.let { "$it/" } ?: "top:"
+            val key = "$prefix${node.name}"
+            val value = byId[node.id]?.value
+            when (node.kind) {
+                SourceFilterKind.CHECKBOX -> {
+                    if ((value as? SourceFilterValue.Toggle)?.value == true) selected += key
+                }
+                SourceFilterKind.TRISTATE -> {
+                    when ((value as? SourceFilterValue.TriState)?.value) {
+                        SourceTriState.INCLUDE -> selected += key
+                        SourceTriState.EXCLUDE -> excluded += key
+                        else -> Unit
+                    }
+                }
+                SourceFilterKind.SELECT -> {
+                    val choice = value as? SourceFilterValue.Choice
+                    if (choice != null && choice.index in node.values.indices) {
+                        val cleaned = MihonModelRules.cleanGenre(node.values[choice.index])
+                        if (cleaned.isNotEmpty()) selected += "$key/$cleaned"
+                    }
+                }
+                SourceFilterKind.SORT -> {
+                    val sort = value as? SourceFilterValue.Sort
+                    if (sort != null && sort.index in node.values.indices) {
+                        selected += sortKey(key, node.values[sort.index], sort.ascending)
+                    }
+                }
+                SourceFilterKind.TEXT -> {
+                    val text = value as? SourceFilterValue.Text
+                    if (!text?.value.isNullOrEmpty()) selected += "text:$key=${text!!.value}"
+                }
+                SourceFilterKind.GROUP -> node.children.forEach { child ->
+                    walk(child, if (parent == null) node.name else "$parent/${node.name}")
+                }
+                else -> Unit
+            }
+        }
+        nodes.forEach { walk(it, null) }
+        return selected to excluded
+    }
+
     fun flatten(nodes: List<SourceFilterNode>): List<SourceFilterNode> =
         nodes.flatMap { listOf(it) + flatten(it.children) }
 
