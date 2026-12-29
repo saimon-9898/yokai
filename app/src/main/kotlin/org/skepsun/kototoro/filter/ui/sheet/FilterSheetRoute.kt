@@ -1323,7 +1323,12 @@ private fun DynamicSourceFiltersSection(
                 },
             )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        HorizontalDivider()
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             OutlinedButton(
                 onClick = {
                     draft = original
@@ -1331,7 +1336,7 @@ private fun DynamicSourceFiltersSection(
                 },
                 enabled = hasChanges,
             ) { Text(LocalContext.current.getString(R.string.reset)) }
-            OutlinedButton(
+            androidx.compose.material3.FilledTonalButton(
                 onClick = { onApply(original, draft) },
                 enabled = hasChanges,
             ) { Text(LocalContext.current.getString(R.string.apply)) }
