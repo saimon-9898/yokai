@@ -996,6 +996,36 @@ fun KototoroTopBar(
                     )
                 }
             }
+            // App update: visible button in the gap between the search pill and the
+            // action group, shown only when a newer fork build is available. Tapping
+            // opens the existing update screen (download + install in-app).
+            AnimatedVisibility(
+                visible = isAppUpdateAvailable && verticalBarActions == null && !hidePrimaryControlsForTabs,
+                enter = fadeIn() + expandHorizontally(expandFrom = Alignment.End),
+                exit = shrinkHorizontally(shrinkTowards = Alignment.End) + fadeOut(),
+            ) {
+                TopBarControlSurface(
+                    modifier = Modifier.size(topBarControlHeight),
+                ) {
+                    IconButton(
+                        onClick = onAppUpdateClick,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .tvFocusable(shape = Capsule(), addFocusTarget = false)
+                            .tvDownFocusLink(contentDownFocus),
+                        colors = IconButtonDefaults.iconButtonColors(
+                            containerColor = Color.Transparent,
+                            contentColor = MaterialTheme.colorScheme.primary,
+                        ),
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.ic_app_update),
+                            contentDescription = stringResource(R.string.app_update_available),
+                            modifier = Modifier.size(topBarIconSize),
+                        )
+                    }
+                }
+            }
             if (verticalBarActions == null) {
                 AnimatedVisibility(
                     visible = !hidePrimaryControlsForTabs,

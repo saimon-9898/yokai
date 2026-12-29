@@ -7,7 +7,11 @@
 	<string name="url_user_manual" translatable="false">https://kototoro-app.github.io/Kototoro</string>
 	<string name="url_discord" translatable="false">https://discord.gg/xBXvPz7tr7</string>
 	<string name="account_type_sync" translatable="false">app.yokai.reader.sync</string>
-    <string name="github_updates_repo" translatable="false">Kototoro-app/Kototoro</string>
+    <!-- Fork update channel: this build's own GitHub repo (different applicationId
+         from upstream, so upstream releases can never install over it). CI publishes
+         each debug build as a dated prerelease here; the in-app checker offers the
+         latest one when its commit differs from BuildConfig.GIT_SHA. -->
+    <string name="github_updates_repo" translatable="false">saimon-9898/yokai</string>
     <!-- Branch the out-of-band config files (docs/*.json) are read from.
          The repo default branch is "devel", not "main" — hardcoding "main"
          made every mirror-list refresh 404. Keep this in sync with CI. -->

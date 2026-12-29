@@ -122,15 +122,18 @@ class AppUpdateRepository @Inject constructor(
         source: AppUpdateSource = defaultSource,
     ): AppVersion? = withContext(Dispatchers.Default) {
         availableUpdate.value = null
-        // Fork: upstream update checks are disabled on purpose. This build has its own
-        // applicationId and release channel; never prompt with upstream releases, which
-        // would not even install over this applicationId.
         if (!isUpdateSupported()) {
             return@withContext null
         }
         runCatchingCancellable {
+            // Fork channel first: CI publishes debug prereleases to this repo, compared
+            // by commit SHA (BuildConfig.GIT_SHA, baked in by CI via -PgitSha). The
+            // releases API returns newest first, so index 0 is the latest build.
+            val versions = getAvailableVersions(source)
+            selectForkDebugUpdate(versions, BuildConfig.GIT_SHA)?.let { return@runCatchingCancellable it }
+
             val currentVersion = parseVersionId(BuildConfig.VERSION_NAME)
-            val available = getAvailableVersions(source).toMutableList()
+            val available = versions.filter { !it.isDebugBuild }.toMutableList()
             available.sortBy { it.versionId }
             if (currentVersion.variantType.isEmpty() && !settings.isUnstableUpdatesAllowed) {
                 available.retainAll { it.versionId.variantType.isEmpty() }
@@ -146,11 +149,10 @@ class AppUpdateRepository @Inject constructor(
 
     @Suppress("KotlinConstantConditions")
     suspend fun isUpdateSupported(): Boolean {
-        // Fork: no upstream update source. Returning false here hides update prompts and
-        // makes fetchUpdate()/probeUpdateSources() report "no update" without any network
-        // call to the original project's repositories. AppValidator/BuildConfig checks are
-        // intentionally gone with it.
-        return false
+        // Fork channel: updates come from this repo's own releases (see
+        // github_updates_repo), whose APKs share this build's applicationId and
+        // install over it. Upstream releases are never queried.
+        return true
     }
 
     private fun repositoryFor(source: AppUpdateSource): String = when (source) {
@@ -178,9 +180,23 @@ internal fun parseUpdateReleases(
     val apkUrl = apkAsset.optString("browser_download_url").takeIf { it.isNotBlank() }
         ?: return@mapJSONNotNull null
     val tagName = json.optString("tag_name")
-    val versionName = when (source) {
-        AppUpdateSource.GITHUB -> json.optString("name").ifBlank { tagName }.removePrefix("v")
-        AppUpdateSource.GITCODE -> tagName.toVersionName()
+    val body = json.optString("body")
+    // Fork CI debug prereleases: tag `debug-<yyyymmdd>-<hhmmss>`, body carries
+    // "(commit <full sha>)". Compared by SHA in selectForkDebugUpdate.
+    val isDebugBuild = tagName.startsWith("debug-", ignoreCase = true)
+    if (isDebugBuild) {
+        // Never offer a debug APK built for another ABI (CI publishes arm64-v8a only);
+        // an ABI mismatch would fail to install instead of updating in place.
+        val assetAbi = apkAsset.detectAssetAbi()
+        val normalizedAbis = supportedAbis.mapNotNull { it.normalizeAbi() }
+        if (assetAbi != null && assetAbi != ABI_UNIVERSAL && assetAbi !in normalizedAbis) {
+            return@mapJSONNotNull null
+        }
+    }
+    val versionName = when {
+        isDebugBuild -> tagName.removePrefix("debug-")
+        source == AppUpdateSource.GITHUB -> json.optString("name").ifBlank { tagName }.removePrefix("v")
+        else -> tagName.toVersionName()
     }
     val releaseUrl = when (source) {
         AppUpdateSource.GITHUB -> json.optString("html_url")
@@ -192,9 +208,27 @@ internal fun parseUpdateReleases(
         name = versionName,
         apkSize = apkAsset.optLong("size", 0L),
         apkUrl = apkUrl,
-        description = json.optString("body"),
+        description = body,
         source = source,
+        commitSha = if (isDebugBuild) DEBUG_COMMIT_SHA.find(body)?.groupValues?.get(1)?.lowercase() else null,
+        isDebugBuild = isDebugBuild,
     )
+}
+
+private val DEBUG_COMMIT_SHA = Regex("""commit\s+([0-9a-fA-F]{7,40})""")
+
+/**
+ * Latest fork CI debug build (releases are listed newest first), offered only when it
+ * was built from a different commit than the running app. An app built without a baked
+ * GIT_SHA ("unknown": local/manual builds) is offered the latest debug build so it can
+ * move onto the tracked channel; after that, comparisons are exact by SHA.
+ */
+internal fun selectForkDebugUpdate(versions: List<AppVersion>, currentSha: String): AppVersion? {
+    val latestDebug = versions.firstOrNull { it.isDebugBuild } ?: return null
+    if (currentSha.isBlank() || currentSha == "unknown") {
+        return latestDebug
+    }
+    return latestDebug.takeIf { !it.commitSha.isNullOrBlank() && it.commitSha != currentSha }
 }
 
 private fun parseVersionId(versionName: String): VersionId {

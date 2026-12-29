@@ -72,7 +72,7 @@ jobs:
     # runner OOM-killed at peak memory. Compile first, kill the daemons, then package
     # with the compile outputs UP-TO-DATE so no Kotlin daemon is respawned.
     - name: Compile app
-      run: ./gradlew :app:compileDebugKotlin --no-daemon --stacktrace --no-parallel --max-workers=1 -Dorg.gradle.jvmargs=-Xmx3g -Dkotlin.daemon.jvmargs=-Xmx4g $LAN_PAIRING_PROPS
+      run: ./gradlew :app:compileDebugKotlin --no-daemon --stacktrace --no-parallel --max-workers=1 -Dorg.gradle.jvmargs=-Xmx3g -Dkotlin.daemon.jvmargs=-Xmx4g $LAN_PAIRING_PROPS -PgitSha=${{ github.sha }}
 
     - name: Free compiler daemons before packaging
       run: |
@@ -82,7 +82,7 @@ jobs:
         free -h
 
     - name: Build Debug APK
-      run: ./gradlew assembleDebug --no-daemon --stacktrace --no-parallel --max-workers=1 -Dorg.gradle.jvmargs=-Xmx3g -Dkotlin.daemon.jvmargs=-Xmx3g $LAN_PAIRING_PROPS
+      run: ./gradlew assembleDebug --no-daemon --stacktrace --no-parallel --max-workers=1 -Dorg.gradle.jvmargs=-Xmx3g -Dkotlin.daemon.jvmargs=-Xmx3g $LAN_PAIRING_PROPS -PgitSha=${{ github.sha }}
 
     - name: List APK outputs
       run: find app/build/outputs/apk -name "*.apk" -type f

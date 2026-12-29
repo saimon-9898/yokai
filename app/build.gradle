@@ -101,6 +101,11 @@ android {
 		}
 		resValue 'string', 'tg_backup_bot_token', localProperties.getProperty('tg_backup_bot_token', '')
 		buildConfigField 'boolean', 'LAN_SYNC_AVAILABLE', 'false'
+		// Commit this build was made from (CI passes -PgitSha=$GITHUB_SHA). The fork
+		// update checker compares it against the latest GitHub debug release body.
+		buildConfigField 'String', 'GIT_SHA', groovy.json.JsonOutput.toJson(
+			project.findProperty('gitSha')?.toString() ?: 'unknown'
+		)
 		buildConfigField 'String', 'MANGABAKA_CLIENT_ID', groovy.json.JsonOutput.toJson(
 			providers.gradleProperty('mangabakaClientId').getOrElse(
 				localProperties.getProperty('mangabaka_client_id', 'vCGYJtdnDzunRzShmuaKlkjwVKkMIwcA')

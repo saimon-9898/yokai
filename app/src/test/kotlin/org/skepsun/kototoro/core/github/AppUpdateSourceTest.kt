@@ -99,4 +99,87 @@ class AppUpdateSourceTest {
 		assertEquals("https://example.test/nightly.apk", version.apkUrl)
 	}
 
+	@Test
+	fun `fork debug prerelease parses tag date and commit sha`() {
+		val sha = "08f4fae0123456789abcdef0123456789abcdef0"
+		val releases = JSONArray(
+			"""
+			[
+			  {
+			    "tag_name": "debug-20261229-143052",
+			    "name": "Yokai debug debug-20261229-143052",
+			    "body": "Debug arm64-v8a build of Yokai (commit $sha).",
+			    "assets": [
+			      {
+			        "name": "app-arm64-v8a-debug.apk",
+			        "browser_download_url": "https://example.test/app-arm64-v8a-debug.apk"
+			      }
+			    ]
+			  }
+			]
+			""".trimIndent(),
+		)
+
+		val version = parseUpdateReleases(
+			jsonArray = releases,
+			source = AppUpdateSource.GITHUB,
+			repository = "saimon-9898/yokai",
+			supportedAbis = listOf("arm64-v8a"),
+		).single()
+
+		assertEquals("20261229-143052", version.name)
+		assertEquals(true, version.isDebugBuild)
+		assertEquals(sha, version.commitSha)
+	}
+
+	@Test
+	fun `fork debug prerelease for another ABI is not offered`() {
+		val releases = JSONArray(
+			"""
+			[
+			  {
+			    "tag_name": "debug-20261229-143052",
+			    "name": "Yokai debug debug-20261229-143052",
+			    "body": "Debug arm64-v8a build (commit 08f4fae0123456789abcdef0123456789abcdef0).",
+			    "assets": [
+			      {
+			        "name": "app-arm64-v8a-debug.apk",
+			        "browser_download_url": "https://example.test/app-arm64-v8a-debug.apk"
+			      }
+			    ]
+			  }
+			]
+			""".trimIndent(),
+		)
+
+		val versions = parseUpdateReleases(
+			jsonArray = releases,
+			source = AppUpdateSource.GITHUB,
+			repository = "saimon-9898/yokai",
+			supportedAbis = listOf("armeabi-v7a"),
+		)
+
+		assertEquals(emptyList<AppVersion>(), versions)
+	}
+
+	@Test
+	fun `debug update selection compares commit sha against current build`() {
+		val latest = AppVersion(
+			id = 2L, name = "20261229-143052", url = "https://example.test/r2",
+			apkSize = 1L, apkUrl = "https://example.test/a2.apk", description = "",
+			commitSha = "newsha0123456789abcdef0123456789abcdef", isDebugBuild = true,
+		)
+		val older = latest.copy(id = 1L, commitSha = "oldsha0123456789abcdef0123456789abcdef")
+		val versions = listOf(latest, older)
+
+		// Newer/different commit than the running build: offer the latest debug build.
+		assertEquals(latest, selectForkDebugUpdate(versions, "08f4fae0123456789abcdef0123456789abcdef0"))
+		// Running build is already the latest debug build: no (downgrade) offer.
+		assertEquals(null, selectForkDebugUpdate(versions, "newsha0123456789abcdef0123456789abcdef"))
+		// Builds without a baked sha move onto the tracked channel via the latest build.
+		assertEquals(latest, selectForkDebugUpdate(versions, "unknown"))
+		// No debug builds at all: nothing to offer from this channel.
+		assertEquals(null, selectForkDebugUpdate(listOf(older.copy(isDebugBuild = false)), "unknown"))
+	}
+
 }
