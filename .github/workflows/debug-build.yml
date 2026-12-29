@@ -33,7 +33,7 @@ jobs:
         if [ -n "$YOKAI_DEBUG_KEYSTORE_B64" ]; then
           mkdir -p "$HOME/.android"
           printf '%s' "$YOKAI_DEBUG_KEYSTORE_B64" | base64 -d > "$HOME/.android/debug.keystore"
-          echo "Stable debug keystore installed (SHA-256 5D:62:A3:D9:2E:95:4D:74:04:BA:50:90:2F:3E:88:DA:B4:7D:52:7F:0E:A5:2D:7E:44:DD:DC:38:58:9E:7A:3F)"
+          echo "Stable debug keystore installed (SHA-256 D3:38:8A:C3:99:87:C0:1B:58:0E:F2:2E:15:61:40:FF:92:FC:89:65:95:85:6F:9A:F1:F4:8B:7C:86:08:18:DB)"
         else
           echo "No stable debug keystore secret; using runner-generated debug key"
         fi
