@@ -603,10 +603,12 @@ class DetailsLoadUseCase @Inject constructor(
 
     private suspend fun enrichFromBuiltInPornhwaDb(manga: Content): Content {
         val query = manga.title.trim().takeIf { it.length >= 2 } ?: return manga
-        val slug = query.lowercase()
+        val slugFromUrl = Regex("""pornhwadb\.com/pornhwa/(?:\d+/)?([^/?#]+)""", RegexOption.IGNORE_CASE)
+            .find(manga.publicUrl ?: manga.url)?.groupValues?.getOrNull(1)
+        val slug = (slugFromUrl ?: query.lowercase()
             .replace(Regex("""[^a-z0-9\s-]"""), "")
             .trim()
-            .replace(Regex("""\s+"""), "-")
+            .replace(Regex("""\s+"""), "-"))
             .takeIf { it.length >= 2 } ?: return manga
         val meta = runCatchingCancellable {
             val client = okhttp3.OkHttpClient.Builder().build()
@@ -615,26 +617,61 @@ class DetailsLoadUseCase @Inject constructor(
         }.getOrNull() ?: return manga
 
         val mergedTags = (meta.tags.map { tag ->
-            org.skepsun.kototoro.parsers.model.ContentTag(title = tag, key = tag.lowercase().replace(' ', '-'), source = manga.source)
-        } + manga.tags).distinctBy { it.key.lowercase() }.toSet()
-        val mergedDescription = when {
-            !manga.description.isNullOrBlank() -> meta.descriptionLike() + "\n\n" + manga.description
-            else -> meta.descriptionLike()
-        }.trim().ifBlank { manga.description }
-        android.util.Log.i(DETAILS_TRACE_TAG, "enrichHentaiMetadata: built-in PornhwaDB metadata applied for '${manga.title}' -> '${meta.title}'")
+            org.skepsun.kototoro.parsers.model.ContentTag(title = tag, key = "pornhwadb:${tag.lowercase().replace(' ', '-')}", source = manga.source)
+        } + manga.tags).distinctBy { it.title.lowercase() }.toSet()
+
+        val sceneByChapter = meta.chapters.mapNotNull { scene ->
+            val n = scene.chapterNumber ?: return@mapNotNull null
+            n to scene
+        }.groupBy({ it.first }, { it.second })
+
+        val mergedChapters = manga.chapters?.map { ch ->
+            val num = ch.number
+            val scenes = sceneByChapter[num] ?: sceneByChapter.entries.firstOrNull { kotlin.math.abs(it.key - num) < 0.01f }?.value
+            if (scenes.isNullOrEmpty()) return@map ch
+            val scene = scenes.first()
+            val tagText = scene.tags.take(4).joinToString(", ")
+            val charText = scene.characters.take(3).joinToString(", ") { it.name }
+            val typeText = scene.type
+            val extra = listOfNotNull(typeText, tagText.takeIf { it.isNotBlank() }, charText.takeIf { it.isNotBlank() }.let { if (it == null) null else "Chars: $it" })
+                .joinToString(" • ")
+            ch.copy(
+                title = ch.title ?: scene.name,
+                scanlator = (listOfNotNull(ch.scanlator?.takeIf { it.isNotBlank() }, extra.takeIf { it.isNotBlank() })).joinToString(" | ").ifBlank { ch.scanlator },
+            )
+        } ?: manga.chapters
+
+        val mergedDescription = buildString {
+            append(meta.descriptionLike())
+            val desc = manga.description?.trim().orEmpty()
+            if (desc.isNotBlank()) {
+                if (isNotEmpty()) append("\n\n")
+                append(desc)
+            }
+        }.ifBlank { manga.description }
+
+        android.util.Log.i(DETAILS_TRACE_TAG, "enrichHentaiMetadata: built-in PornhwaDB metadata applied for '${manga.title}' -> '${meta.title}' (chapters=${meta.chapters.size}, chars=${meta.characters.size})")
         return manga.copy(
             description = mergedDescription,
             tags = mergedTags,
             rating = if (manga.rating > 0f) manga.rating else (meta.rating?.substringBefore('/')?.trim()?.toFloatOrNull()?.div(5f) ?: manga.rating),
-            chapters = manga.chapters,
+            chapters = mergedChapters,
         )
     }
 
     private fun org.skepsun.kototoro.details.data.pornhwadb.PornhwaDbMetadata.descriptionLike(): String = buildString {
         rating?.let { append("Rating: ").append(it) }
+        if (tags.isNotEmpty()) {
+            if (isNotEmpty()) append('\n')
+            append("Tags: ").append(tags.take(12).joinToString(", "))
+        }
         if (characters.isNotEmpty()) {
             if (isNotEmpty()) append('\n')
-            append("Characters: ").append(characters.joinToString { it.name })
+            append("Characters: ").append(characters.take(12).joinToString { it.name })
+        }
+        if (chapters.isNotEmpty()) {
+            if (isNotEmpty()) append('\n')
+            append("PornhwaDB chapters: ").append(chapters.size)
         }
     }
 
