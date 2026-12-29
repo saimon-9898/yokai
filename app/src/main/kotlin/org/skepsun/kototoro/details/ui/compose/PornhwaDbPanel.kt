@@ -57,11 +57,12 @@ fun PornhwaDbPanel(
     var selectedChars by remember(title, slugHint) { mutableStateOf(setOf<String>()) }
     var filterMode by remember { mutableStateOf(false) }
 
+    val client = remember { OkHttpClient.Builder().build() }
     LaunchedEffect(title, slugHint) {
         loading = true
         val slug = slugHint ?: title.lowercase().replace(Regex("""[^a-z0-9\s-]"""), "").trim().replace(Regex("""\s+"""), "-")
         meta = runCatching {
-            PornhwaDbMetadataService(OkHttpClient.Builder().build()).fetchBySlug(slug)
+            PornhwaDbMetadataService(client).fetchBySlug(slug, readerSlug = slug)
         }.getOrNull()
         loading = false
     }
