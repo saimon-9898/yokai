@@ -41,7 +41,8 @@ object MihonFilterMapper {
         fun resolve(tags: Set<ContentTag>): Set<String> {
             val resolved = linkedSetOf<String>()
             for (tag in tags) {
-                if (tag.key in knownKeys) {
+                // Text-input tags carry their entered value as "<key>=<value>".
+                if (tag.key in knownKeys || knownKeys.any { tag.key.startsWith("$it=") }) {
                     resolved += tag.key
                     continue
                 }
