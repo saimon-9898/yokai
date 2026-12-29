@@ -36,6 +36,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalUriHandler
 import coil3.compose.AsyncImage
 import org.skepsun.kototoro.details.data.pornhwadb.PornhwaDbChapterScene
 import org.skepsun.kototoro.details.data.pornhwadb.PornhwaDbCharacter
@@ -82,7 +83,13 @@ fun PornhwaDbPanel(
     }
 
     Column(modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("PornhwaDB", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        val uriHandler = LocalUriHandler.current
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("PornhwaDB", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            m.pornhwaDbUrl?.let { url ->
+                TextButton(onClick = { runCatching { uriHandler.openUri(url) } }) { Text("PornhwaDB") }
+            }
+        }
         m.rating?.let { Text("Rating: $it", style = MaterialTheme.typography.bodyMedium) }
 
         if (m.tags.isNotEmpty()) {
@@ -160,9 +167,16 @@ private fun FilterPill(text: String, selected: Boolean, onClick: () -> Unit, onL
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ChapterSceneRow(ch: PornhwaDbChapterScene, onTagClick: (String) -> Unit) {
-    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+    val uriHandler = LocalUriHandler.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = !ch.url.isNullOrBlank()) { ch.url?.let { runCatching { uriHandler.openUri(it) } } }
+            .padding(vertical = 6.dp)
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(ch.name, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
             ch.type?.let {
@@ -172,13 +186,25 @@ private fun ChapterSceneRow(ch: PornhwaDbChapterScene, onTagClick: (String) -> U
             }
         }
         if (ch.tags.isNotEmpty() || ch.characters.isNotEmpty()) {
-            Text(
-                (ch.characters.take(2).map { it.name } + ch.tags.take(3)).joinToString(" • "),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
+            androidx.compose.foundation.layout.FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                ch.characters.take(3).forEach { c ->
+                    Surface(shape = RoundedCornerShape(999.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
+                        Text(c.name, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp), style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+                ch.tags.take(5).forEach { tag ->
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.tertiaryContainer,
+                        modifier = Modifier.clickable { onTagClick(tag) }
+                    ) {
+                        Text(tag, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp), style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
         }
     }
 }
