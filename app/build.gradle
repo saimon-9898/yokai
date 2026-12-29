@@ -119,6 +119,10 @@ android {
 			?: 'demo_app_secret').toString()
 		buildConfigField 'String', 'DANDANPLAY_APP_ID', "\"${dandanAppId}\""
 		buildConfigField 'String', 'DANDANPLAY_APP_SECRET', "\"${dandanAppSecret}\""
+		def pornhwaDbApiKey = (project.findProperty('pornhwadb.apiKey')
+			?: localProperties.getProperty('pornhwadb.apiKey')
+			?: '').toString()
+		buildConfigField 'String', 'PORNHWADB_API_KEY', "\"${pornhwaDbApiKey}\""
 		externalNativeBuild {
 			cmake {
 				cppFlags ""
