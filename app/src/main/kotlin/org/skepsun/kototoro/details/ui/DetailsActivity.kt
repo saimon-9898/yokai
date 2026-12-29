@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.skepsun.kototoro.R
 import org.skepsun.kototoro.core.nav.AppRouter
+import org.skepsun.kototoro.parsers.model.ContentListFilter
 import org.skepsun.kototoro.core.nav.router
 import org.skepsun.kototoro.core.os.AppShortcutManager
 import org.skepsun.kototoro.core.prefs.AppSettings
@@ -164,9 +165,9 @@ class DetailsActivity :
             DetailsAction.ManageCategories -> this.router.openFavoriteCategories()
             is DetailsAction.OpenSource -> this.router.openList(action.source, null, null)
             is DetailsAction.OpenTrackingDiscover -> this.router.openTrackingDiscover(action.service, action.forceLoad)
-            is DetailsAction.SearchAuthorOnSource -> this.router.openSearch(action.source, action.author)
+            is DetailsAction.SearchAuthorOnSource -> this.router.openList(action.source, ContentListFilter(query = action.author), null)
             is DetailsAction.SearchAuthorEverywhere -> this.router.openSearch(action.author, SearchKind.AUTHOR)
-            is DetailsAction.SearchTagOnSource -> this.router.openSearch(action.tag.source, action.tag.title)
+            is DetailsAction.SearchTagOnSource -> this.router.openList(action.tag)
             is DetailsAction.SearchTagEverywhere -> this.router.openSearch(action.tagTitle, SearchKind.TAG)
             is DetailsAction.SearchTitleEverywhere -> this.router.openSearch(action.title)
             is DetailsAction.OpenWebUrl -> router.openBrowser(action.url, null, null)
