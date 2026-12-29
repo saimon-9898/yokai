@@ -26,6 +26,7 @@ import org.skepsun.kototoro.core.parser.CachingContentRepository
 import org.skepsun.kototoro.core.parser.ContentDataRepository
 import org.skepsun.kototoro.core.parser.ContentRepository
 import org.skepsun.kototoro.core.parser.ParserContentRepository
+import org.skepsun.kototoro.core.source.MihonModelRules
 import org.skepsun.kototoro.core.ui.model.ContentOverride
 import org.skepsun.kototoro.core.util.ext.sanitize
 import org.skepsun.kototoro.core.util.ext.takeIfUsableImageUri
@@ -49,6 +50,10 @@ internal fun Content.hasCompleteDetailsSnapshot(): Boolean {
 }
 
 private const val DETAILS_TRACE_TAG = "DetailsTrace"
+
+/** Bounds for split-series episode merging; see mergeSplitSeriesEpisodesIfNeeded. */
+private const val MAX_SERIES_SEARCH_PAGES = 5
+private const val MAX_SERIES_EPISODES = 50
 
 /** Komiic keeps its GraphQL comic id in `Content.url`; see [DetailsLoadUseCase.repairLostKomiicIdentity]. */
 private const val KOMIIC_SOURCE_NAME = "KOMIIC"
@@ -595,9 +600,16 @@ class DetailsLoadUseCase @Inject constructor(
 
     /**
      * Generic fix for sources that expose multi-episode/collection manga as separate entries
-     * (e.g. "Title 1", "Title 2" ... with no chapter list). When the current item looks like a
-     * numbered episode and has no chapters, search the same source for the base title and merge
-     * sibling entries into one chapter list in order. Conservative to avoid false merges.
+     * (e.g. HentaiRead lists "boku no kaa-san, boku no suki na hito 1" .. "... 9" as individual
+     * manga). Opening any numbered entry must show one manga page (base title) whose episode
+     * list contains every sibling episode in order.
+     *
+     * Trigger: the title ends with an episode number and the source returned at most one
+     * native chapter. (HentaiRead returns exactly one synthetic chapter for a numbered entry
+     * with no collection listing, so an empty-chapters-only check never merged anything.)
+     * Sources that already return >= 2 native chapters keep their own list untouched.
+     * Conservative: merging requires the exact normalized base title, >= 2 distinct episode
+     * numbers, and the current item among the search siblings (see SeriesEpisodeGrouping).
      */
     private suspend fun mergeSplitSeriesEpisodesIfNeeded(
         manga: Content,
@@ -612,74 +624,119 @@ class DetailsLoadUseCase @Inject constructor(
         ) {
             return manga
         }
-        if (!manga.chapters.isNullOrEmpty()) return manga
-        val title = manga.title.trim()
-        val match = SERIES_EPISODE_SUFFIX.find(title) ?: return manga
-        val baseTitle = title.substring(0, match.range.first).trim().trimEnd('-', ':', '#').trim()
+        if ((manga.chapters?.size ?: 0) >= 2) return manga
+        val parsed = SeriesEpisodeGrouping.parseEpisodeSuffix(manga.title) ?: return manga
+        val baseTitle = parsed.baseTitle
         if (baseTitle.length < 3) return manga
-        val currentNumber = match.groupValues[1].toFloatOrNull() ?: return manga
 
-        val siblings = runCatchingCancellable {
-            val filter = ContentListFilter(query = baseTitle)
-            val sort = runCatchingCancellable { repository.sortOrders.firstOrNull() }.getOrNull()
-            repository.getList(0, sort, filter)
-        }.getOrNull().orEmpty()
-        if (siblings.isEmpty()) return manga
+        val sort = runCatchingCancellable { repository.sortOrders.firstOrNull() }.getOrNull()
+        // Full base first (exact source search), then progressively looser fallbacks for
+        // sources whose search chokes on punctuation. Bounded: <= 3 queries x 5 pages.
+        val queries = listOf(
+            baseTitle,
+            baseTitle.substringBefore(',').trim(),
+            baseTitle.replace(Regex("[\\p{Punct}]+"), " ").replace(Regex("\\s+"), " ").trim(),
+        ).filter { it.length >= 3 }.distinct()
 
-        val grouped = siblings.mapNotNull { item ->
-            val itemTitle = item.title.trim()
-            val m = SERIES_EPISODE_SUFFIX.find(itemTitle) ?: return@mapNotNull null
-            val itemBase = itemTitle.substring(0, m.range.first).trim().trimEnd('-', ':', '#').trim()
-            if (!sameSeriesTitle(baseTitle, itemBase)) return@mapNotNull null
-            val number = m.groupValues[1].toFloatOrNull() ?: return@mapNotNull null
-            number to item
-        }.distinctBy { it.second.id }
-            .sortedBy { it.first }
+        for (query in queries) {
+            val siblings = searchSeriesSiblings(repository, query, sort)
+            if (siblings.isEmpty()) continue
+            val grouped = SeriesEpisodeGrouping.groupEpisodes(
+                currentTitle = manga.title,
+                currentUrl = manga.url,
+                currentId = manga.id,
+                candidates = siblings,
+                titleOf = Content::title,
+                urlOf = Content::url,
+                idOf = Content::id,
+            ) ?: continue
 
-        // Require strong signal: at least 2 siblings and the current item must be part of the group.
-        if (grouped.size < 2) return manga
-        if (grouped.none { it.second.id == manga.id || it.second.url == manga.url }) return manga
-
-        val chapters = grouped.map { (number, item) ->
-            ContentChapter(
-                id = item.id,
-                title = item.title,
-                number = number,
-                volume = 0,
-                url = item.url,
-                scanlator = null,
-                uploadDate = 0L,
-                branch = null,
-                source = item.source,
+            val chapters = grouped.take(MAX_SERIES_EPISODES).map { (number, item) ->
+                resolveSeriesEpisodeChapter(item, number, repository)
+            }.distinctBy { it.url }
+            if (chapters.size < 2) continue
+            android.util.Log.i(
+                DETAILS_TRACE_TAG,
+                "mergeSplitSeriesEpisodes: merged ${chapters.size} episodes for base='$baseTitle' current='${manga.title}' query='$query'",
+            )
+            return manga.copy(
+                title = baseTitle,
+                chapters = chapters,
             )
         }
-        android.util.Log.i(
-            DETAILS_TRACE_TAG,
-            "mergeSplitSeriesEpisodes: merged ${chapters.size} episodes for base='$baseTitle' current='$title'",
-        )
-        return manga.copy(
-            title = baseTitle,
-            chapters = chapters,
+        return manga
+    }
+
+    /**
+     * Pages through one search query collecting siblings. Honors the repository paging
+     * mode (OFFSET: offset = items already loaded; PAGE_INDEX: offset = 0-based page),
+     * stops on an empty page or a page adding nothing new, and caps at
+     * [MAX_SERIES_SEARCH_PAGES] pages so a details load stays bounded.
+     */
+    private suspend fun searchSeriesSiblings(
+        repository: ContentRepository,
+        query: String,
+        sort: SortOrder?,
+    ): List<Content> {
+        val collected = ArrayList<Content>()
+        val seen = HashSet<String>()
+        var pageIndex = 0
+        while (pageIndex < MAX_SERIES_SEARCH_PAGES) {
+            val offset = when (repository.listPagingMode) {
+                ContentRepository.ListPagingMode.PAGE_INDEX -> pageIndex
+                else -> collected.size
+            }
+            val batch = runCatchingCancellable {
+                repository.getList(offset, sort, ContentListFilter(query = query))
+            }.getOrNull().orEmpty()
+            if (batch.isEmpty()) break
+            var added = 0
+            for (item in batch) {
+                val identity = item.url.takeIf { it.isNotBlank() }?.let { "url:$it" } ?: "id:${item.id}"
+                if (seen.add(identity)) {
+                    collected.add(item)
+                    added++
+                }
+            }
+            if (added == 0) break
+            pageIndex++
+        }
+        return collected
+    }
+
+    /**
+     * Turns one numbered sibling entry into a readable episode chapter. Prefer the
+     * sibling's own details: when it has exactly one native chapter, reuse that chapter
+     * (real url/id/sourceData, so page loading works on sources that need a genuine
+     * chapter) renumbered to the episode number. Otherwise fall back to treating the
+     * sibling entry itself as the episode, with a chapter id derived from its url.
+     */
+    private suspend fun resolveSeriesEpisodeChapter(
+        item: Content,
+        episodeNumber: Float,
+        repository: ContentRepository,
+    ): ContentChapter {
+        val resolved = runCatchingCancellable { repository.getDetails(item) }.getOrNull()
+        val onlyChapter = resolved?.chapters?.singleOrNull()
+        if (onlyChapter != null) {
+            return onlyChapter.copy(
+                number = episodeNumber,
+                title = item.title,
+            )
+        }
+        return ContentChapter(
+            id = MihonModelRules.chapterId(item.url, item.source.name),
+            title = item.title,
+            number = episodeNumber,
+            volume = 0,
+            url = item.url,
+            scanlator = null,
+            uploadDate = 0L,
+            branch = null,
+            source = item.source,
         )
     }
 
-    private fun sameSeriesTitle(base: String, candidate: String): Boolean {
-        val a = normalizeSeriesTitle(base)
-        val b = normalizeSeriesTitle(candidate)
-        return a.isNotEmpty() && a == b
-    }
-
-    private fun normalizeSeriesTitle(value: String): String {
-        return value.lowercase()
-            .replace('\u00A0', ' ')
-            .replace(Regex("[\\s\\p{Punct}]+"), " ")
-            .trim()
-    }
-
-    private companion object {
-        val SERIES_EPISODE_SUFFIX = Regex(
-            "(?:^|[\\s\\-\\:#\\(\\[])(?:episode|ep|ch(?:apter)?|part|vol(?:ume)?|no\\.?|#)?\\s*(\\d+(?:\\.\\d+)?)\\s*[\\)\\]]?$",
-            RegexOption.IGNORE_CASE,
-        )
-    }
+    private fun normalizeSeriesTitle(value: String): String =
+        SeriesEpisodeGrouping.normalizeSeriesTitle(value)
 }

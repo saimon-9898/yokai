@@ -50,6 +50,10 @@ The APK is customized around specific plugins/extensions. Goal: make the app ada
 - PornhwaDB: no in-repo string found; likely external Mihon extension/metadata source. Need integration point (metadata provider / scrobbling-like enrichment / source-specific resolver).
 
 ## Status (latest)
+- 2026-12-29 addendum (keiyoushi repo crash + HentaiRead episodes):
+  - **Browse crash with keiyoushi plugins fixed:** extensions-lib 1.6 conversion calls `SManga.setContentRating(null)` for sources declaring no rating (verified in the HentaiRead jar bytecode); the host setter was non-null and threw `Parameter specified as non-null is null: ... SMangaImpl.setContentRating`. Host `SManga.contentRating` is now nullable (matching lib 1.6), snapshot copies in Mihon/Tsundoku repositories and source-host (`copyFields`, `MihonModelAdapter.manga`) skip a single bad field instead of aborting the whole list. Regression test: `SMangaContentRatingCompatTest`.
+  - **HentaiRead episode grouping fixed:** numbered entries return exactly one native chapter, so the previous empty-chapters-only merge never triggered. Merge now triggers on <= 1 native chapter, searches siblings with pagination (OFFSET/PAGE_INDEX aware, bounded), requires exact normalized base + >= 2 distinct numbers + current item present, and resolves each episode through the sibling's own details (single native chapter reused) with a url-derived chapter fallback. Pure rules in `SeriesEpisodeGrouping` with `SeriesEpisodeGroupingTest`.
+  - Still needs real-device validation: HentaiRead "boku no kaa-san, boku no suki na hito" (9 episodes) end-to-end episode opening, plus wowxxx/sextb same-page flow.
 - Branch: `codex/universal-source-adaptation`
 - Latest green GitHub build: https://github.com/saimon-9898/yokai/actions/runs/52556667642 (success)
 - Implemented (generic): G4 details-time split-series merge; G2 tag/actress/category opens source-filtered content list; G3 PornhwaDB metadata auto-merge fallback for hentai manga when installed; G1 Aniyomi filter mapping refreshed from source + exclusive select/sort groups; CI compile blockers fixed.
