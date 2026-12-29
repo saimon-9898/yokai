@@ -38,6 +38,7 @@ class DetailsLoadUseCaseTest {
 	private val recoverUseCase = mockk<RecoverContentUseCase>()
 	private val networkState = mockk<NetworkState>()
 	private val database = mockk<MangaDatabase>(relaxed = true)
+	private val contentSourcesRepository = mockk<org.skepsun.kototoro.explore.data.ContentSourcesRepository>()
 	private val useCase = DetailsLoadUseCase(
 		mangaDataRepository = dataRepository,
 		localContentRepository = localContentRepository,
@@ -46,6 +47,7 @@ class DetailsLoadUseCaseTest {
 		imageGetter = mockk<Html.ImageGetter>(relaxed = true),
 		networkState = networkState,
 		mangaDatabase = database,
+		contentSourcesRepository = contentSourcesRepository,
 	)
 
 	@Test

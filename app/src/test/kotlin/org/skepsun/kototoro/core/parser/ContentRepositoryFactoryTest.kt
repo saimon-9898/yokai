@@ -48,6 +48,7 @@ class ContentRepositoryFactoryTest {
 	private val context = mockk<android.content.Context>(relaxed = true)
 	private val localContentRepository = mockk<LocalMangaRepository>(relaxed = true)
 	private val localNovelRepository = mockk<org.skepsun.kototoro.local.novel.LocalNovelRepository>(relaxed = true)
+	private val linkedPhoneRepository = mockk<org.skepsun.kototoro.local.data.LinkedPhoneRepository>(relaxed = true)
 	private val contentSourceInfoResolver = mockk<ContentSourceInfoResolver>()
 	private val jsonContentSourceResolver = mockk<JsonContentSourceResolver>()
 	private val mihonContentSourceResolver = mockk<MihonContentSourceResolver>()
@@ -112,6 +113,7 @@ class ContentRepositoryFactoryTest {
 			builtinContentRepositoryProvider = BuiltinContentRepositoryProvider(
 				localMangaRepository = localContentRepository,
 				localNovelRepository = localNovelRepository,
+				linkedPhoneRepository = linkedPhoneRepository,
 			),
 			parserContentRepositoryProvider = parserContentRepositoryProvider,
 			kotatsuContentRepositoryProvider = kotatsuContentRepositoryProvider,
