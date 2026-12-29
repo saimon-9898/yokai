@@ -421,11 +421,11 @@ internal fun DetailsScrollableContent(
                 onActionClick(DetailsAction.ManageTrackingBinding(match.service, match.remoteId, match.title, match.url))
             },
         )
-        if (mangaDetails?.source?.getContentType() == org.skepsun.kototoro.parsers.model.ContentType.HENTAI_MANGA) {
+        if (content?.source?.getContentType() == org.skepsun.kototoro.parsers.model.ContentType.HENTAI_MANGA) {
             PornhwaDbPanel(
-                title = mangaDetails?.title.orEmpty(),
+                title = content?.title.orEmpty(),
                 slugHint = Regex("""pornhwadb\.com/pornhwa/(?:\d+/)?([^/?#]+)""", RegexOption.IGNORE_CASE)
-                    .find(mangaDetails?.publicUrl ?: mangaDetails?.url.orEmpty())?.groupValues?.getOrNull(1),
+                    .find(content?.publicUrl ?: content?.url.orEmpty())?.groupValues?.getOrNull(1),
                 modifier = Modifier.padding(top = 8.dp),
             )
         }
