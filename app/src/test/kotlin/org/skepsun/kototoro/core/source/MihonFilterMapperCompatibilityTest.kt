@@ -37,7 +37,7 @@ class MihonFilterMapperCompatibilityTest {
         val custom = allocator.allocateInstance(loader.subtype()) as Filter<*>
         Filter::class.java.getDeclaredField("name").also { it.isAccessible = true }.set(custom, "Custom")
         assertTrue(MihonFilterMapper.mapOptions(FilterList(custom), protocolTestSource).availableTags.isEmpty())
-        MihonFilterMapper.updateMihonFilters(FilterList(custom), ContentListFilter())
+        MihonFilterMapper.updateMihonFilters(FilterList(custom), ContentListFilter(), protocolTestSource)
     }
     private val flag = object : Filter.CheckBox("Flag", true) {}
     private val genre = object : Filter.TriState("Genre") {}
@@ -71,7 +71,7 @@ class MihonFilterMapperCompatibilityTest {
         val chapters = object : Filter.Text("Min chapters") {}
         MihonFilterMapper.updateMihonFilters(FilterList(order, author, chapters), ContentListFilter(tags = setOf(
             tag("sort-desc:top:Order/Date"), tag("text:top:Author=Writer"), tag("text:top:Min chapters=25"),
-        )))
+        )), protocolTestSource)
         assertEquals(Filter.Sort.Selection(1, false), order.state)
         assertEquals("Writer", author.state)
         assertEquals("25", chapters.state)
@@ -80,7 +80,7 @@ class MihonFilterMapperCompatibilityTest {
     @Test
     fun `Android state adapter applies legacy tags to original subclasses and native indices`() {
         MihonFilterMapper.updateMihonFilters(filters, ContentListFilter(tags = setOf(tag("top:Choice/Second"),
-            tag("sort:top:Order/Date"), tag("Group/Nested/NestedFlag")), tagsExclude = setOf(tag("top:Genre"))))
+            tag("sort:top:Order/Date"), tag("Group/Nested/NestedFlag")), tagsExclude = setOf(tag("top:Genre"))), protocolTestSource)
         assertFalse(flag.state)
         assertEquals(Filter.TriState.STATE_EXCLUDE, genre.state)
         assertEquals(2, choice.state)
@@ -91,18 +91,42 @@ class MihonFilterMapperCompatibilityTest {
     @Test
     fun `text prefix collisions no longer overwrite sibling control state`() {
         MihonFilterMapper.updateMihonFilters(filters,
-            ContentListFilter(tags = setOf(tag("text:top:AuthorExtra=中文=+&"))))
+            ContentListFilter(tags = setOf(tag("text:top:AuthorExtra=中文=+&"))), protocolTestSource)
         assertEquals("default", author.state)
         assertEquals("中文=+&", extra.state)
     }
 
     @Test
     fun `legacy defaults and permissive stale keys retain existing Android behavior`() {
-        MihonFilterMapper.updateMihonFilters(filters, ContentListFilter(tags = setOf(tag("stale"))))
+        MihonFilterMapper.updateMihonFilters(filters, ContentListFilter(tags = setOf(tag("stale"))), protocolTestSource)
         assertFalse(flag.state)
         assertEquals(Filter.TriState.STATE_IGNORE, genre.state)
         assertEquals(0, choice.state)
         assertEquals(Filter.Sort.Selection(0, true), order.state)
         assertEquals("default", author.state)
+    }
+
+    @Test
+    fun `details tag titles resolve to native checkbox keys by title`() {
+        val doujinshi = object : Filter.CheckBox("Doujinshi", false) {}
+        val multiWork = object : Filter.CheckBox("Multi-Work Series", false) {}
+        val types = object : Filter.Group<Filter<*>>("Types", listOf(doujinshi, multiWork)) {}
+        // Details tags carry slug keys, not native filter keys (see toKotoContent).
+        val detailsTag = ContentTag("Multi-Work Series", "multi-work_series", protocolTestSource)
+        MihonFilterMapper.updateMihonFilters(FilterList(types),
+            ContentListFilter(tags = setOf(detailsTag)), protocolTestSource)
+        assertFalse(doujinshi.state)
+        assertTrue(multiWork.state)
+    }
+
+    @Test
+    fun `unmatched details tags fall back to the tag text filter by title`() {
+        val tags = object : Filter.Text("Tags", "") {}
+        val artists = object : Filter.Text("Artists", "") {}
+        val detailsTag = ContentTag("Some Tag", "some_tag", protocolTestSource)
+        MihonFilterMapper.updateMihonFilters(FilterList(tags, artists),
+            ContentListFilter(tags = setOf(detailsTag)), protocolTestSource)
+        assertEquals("Some Tag", tags.state)
+        assertEquals("", artists.state)
     }
 }

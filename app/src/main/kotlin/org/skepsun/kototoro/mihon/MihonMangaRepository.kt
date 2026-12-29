@@ -330,7 +330,7 @@ class MihonMangaRepository(
             return FilterList()
         }
 
-        MihonFilterMapper.updateMihonFilters(mihonFilters, this)
+        MihonFilterMapper.updateMihonFilters(mihonFilters, this, source)
         return mihonFilters
     }
 

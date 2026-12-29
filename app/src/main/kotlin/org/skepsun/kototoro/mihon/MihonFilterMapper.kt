@@ -28,15 +28,64 @@ object MihonFilterMapper {
         )
     }
 
-    fun updateMihonFilters(mihonFilters: FilterList, kotoFilter: ContentListFilter) {
+    fun updateMihonFilters(mihonFilters: FilterList, kotoFilter: ContentListFilter, source: ContentSource) {
         val snapshot = Snapshot(mihonFilters)
-        MihonFilterRules.changes(snapshot.nodes, kotoFilter.tags.map { it.key }.toSet(),
-            kotoFilter.tagsExclude.map { it.key }.toSet()).forEach(snapshot::apply)
+        // Details-page tags carry display titles with slug keys, not native filter keys.
+        // Resolve them against the projected options by title; unmatched tags fall back
+        // to a TEXT filter (preferring a tag-named one), which is how tag taxonomies are
+        // entered on sources whose filters are free-text (e.g. HentaiRead "Tags").
+        val projected = MihonFilterRules.options(snapshot.nodes,
+            SourceRef(source.name, source.locale, source.contentType.name))
+        val knownKeys = projected.availableTags.mapTo(HashSet()) { it.key }
+        val keysByTitle = projected.availableTags.groupBy({ it.title.lowercase() }, { it.key })
+        fun resolve(tags: Set<ContentTag>): Set<String> {
+            val resolved = linkedSetOf<String>()
+            for (tag in tags) {
+                if (tag.key in knownKeys) {
+                    resolved += tag.key
+                    continue
+                }
+                val byTitle = keysByTitle[tag.title.lowercase()]
+                if (!byTitle.isNullOrEmpty()) {
+                    resolved += byTitle
+                    continue
+                }
+                snapshot.textFilterForTag()?.let { resolved += "$it=${tag.title}" }
+            }
+            return resolved
+        }
+        MihonFilterRules.changes(snapshot.nodes, resolve(kotoFilter.tags),
+            resolve(kotoFilter.tagsExclude)).forEach(snapshot::apply)
     }
 
     private class Snapshot(filters: FilterList) {
         private val native = linkedMapOf<String, Filter<*>>()
         val nodes = filters.mapIndexed { index, filter -> project(filter, listOf(index)) }
+
+        /** "text:<prefix><name>" base keys of TEXT nodes in tree order (prefix mirrors MihonFilterRules.changes). */
+        private val textFilterKeys: List<Pair<String, String>> = run {
+            val out = mutableListOf<Pair<String, String>>()
+            fun walk(node: SourceFilterNode, parent: String?) {
+                val prefix = parent?.let { "$it/" } ?: "top:"
+                when (node.kind) {
+                    SourceFilterKind.TEXT -> out += node.name to "text:$prefix${node.name}"
+                    SourceFilterKind.GROUP -> node.children.forEach { child ->
+                        walk(child, if (parent == null) node.name else "$parent/${node.name}")
+                    }
+                    else -> Unit
+                }
+            }
+            nodes.forEach { walk(it, null) }
+            out
+        }
+
+        /**
+         * Base key of the TEXT filter a details tag should be entered into, if any.
+         * Only a tag-named TEXT filter qualifies; falling back to any text field would
+         * leak unmatched/stale tag keys into unrelated inputs (author, pages, ...).
+         */
+        fun textFilterForTag(): String? =
+            textFilterKeys.firstOrNull { it.first.contains("tag", ignoreCase = true) }?.second
 
         private fun project(filter: Filter<*>, path: List<Int>): SourceFilterNode {
             val kind = when (filter) {

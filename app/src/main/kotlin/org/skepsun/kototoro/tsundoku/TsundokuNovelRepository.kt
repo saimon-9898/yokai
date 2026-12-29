@@ -475,7 +475,7 @@ class TsundokuNovelRepository(
             return FilterList()
         }
 
-        MihonFilterMapper.updateMihonFilters(filters, this)
+        MihonFilterMapper.updateMihonFilters(filters, this, source)
         return filters
     }
 
