@@ -1,0 +1,20 @@
+package org.skepsun.kototoro.details.data.pornhwadb
+
+object PornhwaReaderUrl {
+    private val SERIES_RE = Regex("""https?://(?:www\.)?pornhwareader\.com/series/(\d+)/([^/?#]+)""", RegexOption.IGNORE_CASE)
+
+    fun seriesIdAndSlug(url: String): Pair<String, String>? {
+        val m = SERIES_RE.find(url) ?: return null
+        return m.groupValues[1] to m.groupValues[2]
+    }
+
+    fun chapterTagFilterUrl(seriesUrl: String, tag: String): String? {
+        val (id, slug) = seriesIdAndSlug(seriesUrl) ?: return null
+        val encoded = java.net.URLEncoder.encode(tag, Charsets.UTF_8.name())
+        return "https://pornhwareader.com/series/$id/$slug?tag=$encoded#chapters"
+    }
+
+    fun isPornhwaReader(url: String): Boolean = url.contains("pornhwareader.com/series/", ignoreCase = true)
+
+    fun isPornhwaDb(url: String): Boolean = url.contains("pornhwadb.com/pornhwa/", ignoreCase = true)
+}
