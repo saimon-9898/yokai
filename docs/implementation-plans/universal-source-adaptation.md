@@ -65,23 +65,27 @@ The APK is customized around specific plugins/extensions. Goal: make the app ada
 - [ ] Apply changes via `SourceFilter.dynamicFilters` and re-query source.
 - [ ] Reset filter state on source change; cache per-source.
 - [ ] Ensure search/browse both use same source-driven filter set.
+- [x] (partial) Aniyomi filter mapper: sort selection defaults to ascending when unset (stability fix).
+- [x] (partial) Text input filter support already wired via `text:` tag keys + FilterSheet text dialog.
 
 ### Phase C — Video content-list UX
 - [ ] Identify where actress/tag/category results render as episode list; change to content grid/list page.
 - [ ] Ensure category/tag navigation keeps user on same browse page context and reloads list live.
 - [ ] Make decision data-driven (content items vs playable episodes) not plugin-name-based.
 - [ ] Verify with wowxxx/sextb-like patterns (Cloudstream video sources).
+- [x] (partial) Tag click from details opens source content list with real tag filter (`openList(tag)`) instead of plain text query; author opens source list query. Applied in Compose handler + DetailsActivity.
 
 ### Phase D — PornhwaDB metadata for manhwa
 - [ ] Add metadata provider abstraction (default PornhwaDB for HENTAI_MANGA/MANHWA content type or when source is pornhwa-like).
 - [ ] Merge PornhwaDB metadata (tags, authors/actress, episode tags, description, cover, chapters) with selected media source.
 - [ ] Keep media source selectable; metadata default PornhwaDB.
 - [ ] Make filter/sort adaptive from active source.
+- [ ] (todo) Detect installed PornhwaDB extension and auto-select as default metadata provider for HENTAI_MANGA when no manual selection exists.
 
 ### Phase E — Manga series episode grouping
-- [ ] Detect same-series split entries (common title prefix + trailing episode/chapter number pattern; source collection hints).
-- [ ] Group into one manga entry with episodes in order.
+- [x] (partial) Generic details-time fallback: when a manga has no chapters and title ends with episode number, search same source for base title and merge sibling numbered entries into ordered chapter list (conservative: requires >=2 matches and current item present). Implemented in `DetailsLoadUseCase`.
 - [ ] Prefer source-provided collection/season structure when available.
+- [ ] Improve list-level grouping/dedup for browse/search results.
 - [ ] Avoid false merges (different works with similar names) — require strong signal.
 
 ### Phase F — Verification & build
