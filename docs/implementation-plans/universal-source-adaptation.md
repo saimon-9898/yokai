@@ -49,6 +49,12 @@ The APK is customized around specific plugins/extensions. Goal: make the app ada
 - Details UI: `details/ui/compose/*`, chapters/episodes pager. Tag/author clicks route through `DetailsAction.SearchTagOnSource` / `SearchAuthorOnSource`.
 - PornhwaDB: no in-repo string found; likely external Mihon extension/metadata source. Need integration point (metadata provider / scrobbling-like enrichment / source-specific resolver).
 
+## Status (latest)
+- Branch: `codex/universal-source-adaptation`
+- Latest green GitHub build: https://github.com/saimon-9898/yokai/actions/runs/52556667642 (success)
+- Implemented (generic): G4 details-time split-series merge; G2 tag/actress/category opens source-filtered content list; G3 PornhwaDB metadata auto-merge fallback for hentai manga when installed; G1 Aniyomi filter mapping refreshed from source + exclusive select/sort groups; CI compile blockers fixed.
+- Still needs real plugin/device validation: wowxxx/sextb same-page in-place live category flow, full dynamic-filter-node UI bridge for every source type, explicit metadata-source selector UI.
+
 ## Work plan
 
 ### Phase A — Analysis (do first)
