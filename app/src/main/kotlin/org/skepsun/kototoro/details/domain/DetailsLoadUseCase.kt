@@ -21,6 +21,7 @@ import org.skepsun.kototoro.core.model.getContentType
 import org.skepsun.kototoro.core.model.isPornhwaMetadataEligible
 import org.skepsun.kototoro.core.model.isManga
 import org.skepsun.kototoro.core.model.isLocal
+import org.skepsun.kototoro.core.model.isNsfw
 import org.skepsun.kototoro.core.nav.ContentIntent
 import org.skepsun.kototoro.core.os.NetworkState
 import org.skepsun.kototoro.core.parser.CachingContentRepository
@@ -529,10 +530,12 @@ class DetailsLoadUseCase @Inject constructor(
      * while keeping the selected media source as the content source for playback/reading.
      */
     private suspend fun enrichHentaiMetadataIfNeeded(manga: Content): Content {
-        // Local (downloaded/imported) titles carry no NSFW source flag; their
-        // persisted ADULT rating is the eligibility signal for PornhwaDB.
+        // Local (downloaded/imported) titles carry no NSFW source flag; their persisted
+        // ADULT rating — or adult tags from the source index — is the eligibility signal.
+        // Index-less imported titles have no rating at all, so isNsfw() (tags) must count too.
         val isAdultLocal = manga.isLocal &&
-            manga.contentRating == org.skepsun.kototoro.parsers.model.ContentRating.ADULT
+            (manga.contentRating == org.skepsun.kototoro.parsers.model.ContentRating.ADULT ||
+                manga.isNsfw())
         if (manga.isLocal && !isAdultLocal) return manga
         if (manga.source.name.contains("pornhwadb", ignoreCase = true)) return manga
 
@@ -623,16 +626,22 @@ class DetailsLoadUseCase @Inject constructor(
         val query = manga.title.trim().takeIf { it.length >= 2 } ?: return manga
         val slugFromUrl = Regex("""pornhwadb\.com/pornhwa/(?:\d+/)?([^/?#]+)""", RegexOption.IGNORE_CASE)
             .find(manga.publicUrl ?: manga.url)?.groupValues?.getOrNull(1)
-        val slug = (slugFromUrl ?: query.lowercase()
-            .replace(Regex("""[^a-z0-9\s-]"""), "")
-            .trim()
-            .replace(Regex("""\s+"""), "-"))
-            .takeIf { it.length >= 2 } ?: return manga
-        val meta = runCatchingCancellable {
-            val client = okhttp3.OkHttpClient.Builder().build()
-            org.skepsun.kototoro.details.data.pornhwadb.PornhwaDbMetadataService(client)
-                .fetchBySlug(slug)
-        }.getOrNull() ?: return manga
+        // Local titles may carry folder artifacts ("Title 1" duplicate folders, "18 …"
+        // source prefixes) that slugify to non-existent PornhwaDB slugs: try the exact
+        // slug first, then the de-numbered variant.
+        val slugCandidates = if (slugFromUrl != null) {
+            listOfNotNull(slugFromUrl.takeIf { it.length >= 2 })
+        } else {
+            org.skepsun.kototoro.details.data.pornhwadb.pornhwaSlugCandidates(query)
+        }
+        if (slugCandidates.isEmpty()) return manga
+        val meta = slugCandidates.firstNotNullOfOrNull { slug ->
+            runCatchingCancellable {
+                val client = okhttp3.OkHttpClient.Builder().build()
+                org.skepsun.kototoro.details.data.pornhwadb.PornhwaDbMetadataService(client)
+                    .fetchBySlug(slug)
+            }.getOrNull()
+        } ?: return manga
 
         val mergedTags = (meta.tags.map { tag ->
             org.skepsun.kototoro.parsers.model.ContentTag(title = tag, key = "pornhwadb:${tag.lowercase().replace(' ', '-')}", source = manga.source)

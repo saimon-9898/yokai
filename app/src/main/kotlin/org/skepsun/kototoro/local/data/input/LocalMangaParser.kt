@@ -686,7 +686,13 @@ class LocalContentParser {
         } else {
             null
         }
-        val coverUrl = index.getCoverEntry()?.let(file::findFile)?.uri?.toString()
+        val coverUrl = index.getCoverEntry()?.let { entry ->
+            // SAF providers may store the cover without its extension ("cover" instead of
+            // "cover.jpg") when it was created with an octet-stream MIME type; mirror the
+            // .cbz-strip fallback in resolveRelative so such covers still resolve and the
+            // remote cover URL (which 403s through the local source) is not used instead.
+            (file.findFile(entry) ?: file.findFile(entry.substringBeforeLast('.', entry)))?.uri?.toString()
+        }
             ?: info.coverUrl.takeIfLocalUrl()
             ?: runInterruptible(Dispatchers.IO) { file.findFirstPageUrl() }
         val manga = info.copy(

@@ -1,6 +1,7 @@
 package org.skepsun.kototoro.local.data.output
 
 import androidx.annotation.WorkerThread
+import com.github.tvbox.osc.base.App
 import com.hippo.unifile.UniFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
@@ -25,11 +26,15 @@ class LocalContentZipOutput(
     rootFile: UniFile,
     manga: Content,
     cacheDir: File,
+    /** Directory holding [rootFile], used to replace the archive atomically; null = stream copy. */
+    private val parentFile: UniFile? = null,
 ) : LocalContentOutput(rootFile, cacheDir) {
 
     val output = ZipOutput(File.createTempFile("content_", SUFFIX_TMP, cacheDir))
     val index = ContentIndex(null)
     private val mutex = Mutex()
+    @Volatile
+    private var finished = false
 
     init {
         if (!manga.isLocal) {
@@ -93,14 +98,38 @@ class LocalContentZipOutput(
                 output.put(ENTRY_NAME_INDEX, index.toString())
                 output.finish()
             }
+            // Verify before touching the existing archive (Kotatsu parity): streaming the
+            // new zip over the old one used to destroy a good download when the copy was
+            // interrupted, leaving a corrupt .cbz behind.
+            DownloadIntegrity.verifyZipArchive(
+                file = output.file,
+                minEntries = 1,
+                requireEntry = ENTRY_NAME_INDEX,
+            )
+            val targetName = rootFile.name?.takeIf(String::isNotBlank)
+            val parent = parentFile
+            if (parent != null && targetName != null) {
+                parent.replaceChildWithSourceFile(
+                    output.file,
+                    targetName,
+                    App.getInstance().contentResolver,
+                )
+            } else {
+                output.file.inputStream().use { input -> rootFile.openOutputStream().use(input::copyTo) }
+            }
+            output.file.delete()
         }
-        output.file.inputStream().use { input -> rootFile.openOutputStream().use(input::copyTo) }
-        output.file.delete()
+        finished = true
         Unit
     }
 
     override suspend fun cleanup() = mutex.withLock {
         output.file.deleteAwait()
+        // The empty .cbz pre-created by getOrCreate must not survive a failed download:
+        // an empty archive parses as a broken title in the library scan.
+        if (!finished && runCatching { rootFile.length() }.getOrDefault(0L) <= 0L) {
+            runCatching { rootFile.delete() }
+        }
         Unit
     }
 
@@ -149,7 +178,21 @@ class LocalContentZipOutput(
             try {
                 filterChapters(localFile, manga, idsToRemove)
                 runInterruptible(Dispatchers.IO) {
-                    localFile.inputStream().use { input -> file.openOutputStream().use(input::copyTo) }
+                    // Replace only after the filtered archive is verified on disk; streaming
+                    // it over the live archive truncates the good copy first.
+                    val parent = file.filePath
+                        ?.let { path -> File(path).parentFile }
+                        ?.let { dir -> UniFile.fromFile(dir) }
+                    val targetName = file.name?.takeIf(String::isNotBlank)
+                    if (parent != null && targetName != null) {
+                        parent.replaceChildWithSourceFile(
+                            localFile,
+                            targetName,
+                            App.getInstance().contentResolver,
+                        )
+                    } else {
+                        localFile.inputStream().use { input -> file.openOutputStream().use(input::copyTo) }
+                    }
                 }
             } finally {
                 runInterruptible(Dispatchers.IO) { localFile.delete() }
@@ -203,6 +246,11 @@ class LocalContentZipOutput(
                         subject.output.finish()
                         subject.output.close()
                     }
+                    DownloadIntegrity.verifyZipArchive(
+                        file = subject.output.file,
+                        minEntries = 1,
+                        requireEntry = ENTRY_NAME_INDEX,
+                    )
                     Files.move(
                         subject.output.file.toPath(),
                         file.toPath(),

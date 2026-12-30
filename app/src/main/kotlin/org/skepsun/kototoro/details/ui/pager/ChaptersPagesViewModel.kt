@@ -29,6 +29,7 @@ import org.skepsun.kototoro.bookmarks.domain.BookmarksRepository
 import org.skepsun.kototoro.core.model.getLocale
 import org.skepsun.kototoro.core.model.getPreferredBranch
 import org.skepsun.kototoro.core.model.isLocal
+import org.skepsun.kototoro.core.model.isNsfw
 import org.skepsun.kototoro.core.model.toChipModel
 import org.skepsun.kototoro.core.prefs.AppSettings
 import org.skepsun.kototoro.core.prefs.observeAsStateFlow
@@ -539,9 +540,14 @@ abstract class ChaptersPagesViewModel(
         launchJob(Dispatchers.Default) {
             mangaDetails.collect { details ->
                 val content = details?.toContent() ?: return@collect
-                if (content.isLocal || content.chapters.isNullOrEmpty()) return@collect
+                if (content.chapters.isNullOrEmpty()) return@collect
+                // Local titles are eligible too: downloaded adult manhwa in the Local
+                // Storage layout previously never got PornhwaDB scene metadata at all
+                // because of an unconditional isLocal skip. The ADULT rating / adult
+                // tags on the persisted local content are the eligibility signal.
                 if (!isPornhwaFetchEligible(content.source) &&
-                    content.contentRating != org.skepsun.kototoro.parsers.model.ContentRating.ADULT
+                    content.contentRating != org.skepsun.kototoro.parsers.model.ContentRating.ADULT &&
+                    !content.isNsfw()
                 ) return@collect
                 val title = content.title.trim()
                 if (title.length < 2 || PornhwaDbCache.get(title) != null) return@collect
@@ -549,15 +555,14 @@ abstract class ChaptersPagesViewModel(
                 lastPornhwaFetchTitle = title
                 _pornhwaMetaLoading.value = true
                 try {
-                    val slug = title.lowercase()
-                        .replace(Regex("""[^a-z0-9\s-]"""), "")
-                        .trim()
-                        .replace(Regex("""\s+"""), "-")
                     val fetched = withContext(Dispatchers.IO) {
-                        runCatching {
-                            PornhwaDbMetadataService(okhttp3.OkHttpClient.Builder().build())
-                                .fetchBySlug(slug, readerSlug = slug)
-                        }.getOrNull()
+                        val service = PornhwaDbMetadataService(okhttp3.OkHttpClient.Builder().build())
+                        // Try the exact slug first, then the de-numbered variant for
+                        // local titles carrying folder artifacts ("Title 1", "18 Title").
+                        org.skepsun.kototoro.details.data.pornhwadb.pornhwaSlugCandidates(title)
+                            .firstNotNullOfOrNull { slug ->
+                                runCatching { service.fetchBySlug(slug, readerSlug = slug) }.getOrNull()
+                            }
                     }
                     fetched?.let { PornhwaDbCache.put(it, aliasTitle = title) }
                 } finally {

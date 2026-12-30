@@ -51,6 +51,13 @@ abstract class BookmarksDao {
     @Query("DELETE FROM bookmarks WHERE manga_id = :mangaId AND chapter_id = :chapterId AND page = :page")
     abstract suspend fun delete(mangaId: Long, chapterId: Long, page: Int): Int
 
+    /**
+     * Points this title's bookmarks at a renumbered chapter (local chapter deletion
+     * shifts positional ids; Kotatsu `ChapterIdRemap` parity).
+     */
+    @Query("UPDATE bookmarks SET chapter_id = :newChapterId WHERE manga_id = :mangaId AND chapter_id = :oldChapterId")
+    abstract suspend fun replaceChapterId(mangaId: Long, oldChapterId: Long, newChapterId: Long)
+
     @Upsert
     abstract suspend fun upsert(bookmarks: Collection<BookmarkEntity>)
 

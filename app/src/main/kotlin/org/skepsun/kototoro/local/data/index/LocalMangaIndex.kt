@@ -14,6 +14,7 @@ import org.skepsun.kototoro.core.db.MangaDatabase
 import org.skepsun.kototoro.core.model.isLocal
 import org.skepsun.kototoro.core.parser.ContentDataRepository
 import org.skepsun.kototoro.core.util.ext.printStackTraceDebug
+import org.skepsun.kototoro.core.util.ext.toUriOrNull
 import org.skepsun.kototoro.local.data.LocalMangaRepository
 import org.skepsun.kototoro.local.data.LocalStorageManager
 import org.skepsun.kototoro.local.data.input.LocalContentParser
@@ -55,10 +56,39 @@ private suspend fun updateIndex(rootKeys: Set<String>) {
     val dao = db.getLocalContentIndexDao()
     val indexed = HashSet<Long>()
     val repairDownloadOwners = currentVersion < 8
+    // Scan first, write afterwards (Kotatsu parity): the scan opens every archive in every
+    // storage root and can take minutes; it must not run inside a transaction. Entries the
+    // scan could not parse (transient SAF denial, a corrupt archive) keep their existing
+    // index row below instead of being pruned — the previous behaviour deleted every row
+    // the scan missed, emptying the Local list until the next version/roots change.
+    val found = ArrayList<LocalContent>()
+    localContentRepositoryProvider.get()
+        .getRawListAsFlow()
+        .collect { found.add(it) }
+    // novels
+    localNovelRepositoryProvider.get()
+        .getAllLocalNovels()
+        .forEach { found.add(it) }
+
+    if (found.isEmpty()) {
+        val existingRows = dao.findAllPaths()
+        if (existingRows.isNotEmpty()) {
+            // A scan that found nothing while the index has rows is almost certainly a
+            // transient failure (revoked SAF grant, unmounted volume), not an empty
+            // library. Keep the previous index and leave the version untouched so the
+            // next list load retries instead of locking in the empty result.
+            android.util.Log.w(
+                TAG,
+                "Local scan found 0 entries but index holds ${existingRows.size} rows; keeping previous index",
+            )
+            return
+        }
+    }
+
     // One transaction per entry: a failed write inside a nested transaction marks the outer one for
     // rollback even when caught, so a single bad entry (e.g. a foreign key violation) used to fail the
-    // whole rebuild on every list load. Stale rows are removed afterwards instead of clearing up front.
-    val index = suspend { content: LocalContent ->
+    // whole rebuild on every list load.
+    for (content in found) {
         runCatchingCancellable {
             db.withTransaction {
                 val id = upsert(content)
@@ -75,16 +105,9 @@ private suspend fun updateIndex(rootKeys: Set<String>) {
             )
         }
     }
-    localContentRepositoryProvider.get()
-        .getRawListAsFlow()
-        .collect { index(it) }
-    // novels
-    localNovelRepositoryProvider.get()
-        .getAllLocalNovels()
-        .forEach { index(it) }
     db.withTransaction {
         for (row in dao.findAllPaths()) {
-            if (row.mangaId !in indexed) {
+            if (row.mangaId !in indexed && !localPathExists(row.path)) {
                 dao.delete(row.mangaId)
             }
         }
@@ -93,6 +116,22 @@ private suspend fun updateIndex(rootKeys: Set<String>) {
     prefs.edit {
         putInt(KEY_VERSION, VERSION)
         putStringSet(KEY_ROOTS, rootKeys)
+    }
+}
+
+/** Whether an indexed storage location is still there, so a failed scan never prunes live titles. */
+private fun localPathExists(path: String): Boolean {
+    val uri = path.toUriOrNull() ?: return File(path).exists()
+    return when (uri.scheme) {
+        null, "file" -> File(uri.path ?: path).exists()
+        "content" -> runCatching {
+            com.hippo.unifile.UniFile.fromUri(
+                com.github.tvbox.osc.base.App.getInstance(),
+                uri,
+            )?.exists() == true
+        }.getOrDefault(false)
+
+        else -> false
     }
 }
 

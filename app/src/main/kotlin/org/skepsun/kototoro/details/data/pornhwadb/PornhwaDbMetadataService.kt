@@ -129,3 +129,24 @@ class PornhwaDbMetadataService(
         )
     }
 }
+
+/**
+ * PornhwaDB slug candidates for a title, best first. Local/downloaded titles often carry
+ * folder artifacts — a trailing episode number from a `Title_1` duplicate folder, or a
+ * leading `18` prefix from the media source's own title — which slugify to non-existent
+ * PornhwaDB slugs. Callers try each candidate until one resolves.
+ */
+internal fun pornhwaSlugCandidates(title: String): List<String> {
+    fun slugify(value: String): String = value.lowercase()
+        .replace(Regex("""[^a-z0-9\s-]"""), "")
+        .trim()
+        .replace(Regex("""\s+"""), "-")
+
+    val trimmed = title.trim()
+    val stripped = trimmed
+        .replace(Regex("""\s+\d+$"""), "")
+        .replace(Regex("""^\d{1,3}\s+"""), "")
+    return listOf(slugify(trimmed), slugify(stripped))
+        .filter { it.length >= 2 }
+        .distinct()
+}

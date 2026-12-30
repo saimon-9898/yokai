@@ -1,8 +1,10 @@
 package org.skepsun.kototoro.local.data
 
 import android.net.Uri
+import android.os.SystemClock
 import android.provider.DocumentsContract
 import androidx.core.net.toFile
+import androidx.room.withTransaction
 import androidx.core.net.toUri
 import com.github.tvbox.osc.base.App
 import com.hippo.unifile.UniFile
@@ -38,6 +40,7 @@ import org.skepsun.kototoro.local.data.output.LocalContentOutput
 import org.skepsun.kototoro.local.data.output.LocalContentOutput.Companion.ENTRY_NAME_INDEX
 import org.skepsun.kototoro.local.data.output.openInputStreamCompatOrNull
 import org.skepsun.kototoro.local.data.output.LocalContentUtil
+import org.skepsun.kototoro.local.domain.ChapterIdRemap
 import org.skepsun.kototoro.local.domain.ContentLock
 import org.skepsun.kototoro.local.domain.model.LocalContent
 import org.skepsun.kototoro.local.domain.model.isLocalChapterUrl
@@ -66,6 +69,8 @@ private const val BACKUP_SUFFIX = ".bk"
 
 private const val LOCAL_PAGE_SIZE = 128
 
+private const val EMPTY_INDEX_RESCAN_INTERVAL_MS = 30_000L
+
 @Singleton
 class LocalMangaRepository @Inject constructor(
     private val storageManager: LocalStorageManager,
@@ -78,6 +83,9 @@ class LocalMangaRepository @Inject constructor(
 ) : ContentRepository {
 
     override val source = LocalMangaSource
+
+    @Volatile
+    private var lastEmptyIndexRescanAt = 0L
 
     override val filterCapabilities: ContentListFilterCapabilities
         get() = ContentListFilterCapabilities(
@@ -136,7 +144,21 @@ class LocalMangaRepository @Inject constructor(
 
     private suspend fun getFilteredAndSortedList(order: SortOrder?, filter: ContentListFilter?): ArrayList<LocalContent> {
         localContentIndex.updateIfRequired()
-        val list = getIndexedList()
+        var list = getIndexedList()
+        if (list.isEmpty()) {
+            // Self-heal (Kotatsu parity: its list always scans the filesystem): an empty
+            // DB index with readable roots means the index was lost or never rebuilt —
+            // force one full rescan instead of showing an empty library forever.
+            // Throttled so paging an actually-empty library does not rescan constantly.
+            val now = SystemClock.elapsedRealtime()
+            if (now - lastEmptyIndexRescanAt > EMPTY_INDEX_RESCAN_INTERVAL_MS &&
+                storageManager.getAllReadableRoots().isNotEmpty()
+            ) {
+                lastEmptyIndexRescanAt = now
+                runCatchingCancellable { localContentIndex.update() }
+                list = getIndexedList()
+            }
+        }
         if (settings.isNsfwContentDisabled) {
             list.removeAll { it.manga.isNsfw() }
         }
@@ -277,6 +299,18 @@ class LocalMangaRepository @Inject constructor(
         val root = checkNotNull(UniFile.fromUri(App.getInstance(), uri)) {
             "Cannot resolve local content URI: $uri"
         }
+        // Without an index the chapters are numbered by position, so deleting one renumbers the ones after it
+        // (Kotatsu parity). Single-CBZ roots carry their index inside the archive; their ids are stable,
+        // so the remap simply comes out empty there.
+        val hasIndex = runInterruptible(Dispatchers.IO) {
+            root.findFile(ENTRY_NAME_INDEX) != null ||
+                (root.filePath?.let { path -> File(path, ENTRY_NAME_INDEX).exists() } == true)
+        }
+        val before = if (!hasIndex) {
+            runCatchingCancellable { getDetails(subject.manga).chapters }.getOrNull()
+        } else {
+            null
+        }
         var updated: LocalContent? = null
         try {
             LocalContentUtil(subject.manga, root, App.getInstance().cacheDir).deleteChapters(ids)
@@ -289,8 +323,33 @@ class LocalMangaRepository @Inject constructor(
                 }
             }
         } finally {
+            // Also when it stopped half way: the chapters deleted until then have already moved the others.
+            if (before != null) {
+                val after = updated?.manga?.chapters
+                    ?: runCatchingCancellable { readLocalContent(subject)?.manga?.chapters }.getOrNull()
+                if (after != null) {
+                    followRenumberedChapters(subject.manga.id, ChapterIdRemap.of(before, after))
+                }
+            }
             // A failed batch can still remove files. Revalidate the current root on invalidation.
             localStorageChanges.emit(updated)
+        }
+    }
+
+    /** The reading place and the bookmarks keep pointing at the same chapters after their ids moved. */
+    private suspend fun followRenumberedChapters(contentId: Long, remap: Map<Long, Long>) {
+        if (remap.isEmpty()) {
+            return
+        }
+        runCatchingCancellable {
+            db.withTransaction {
+                for ((oldId, newId) in remap) {
+                    db.getHistoryDao().replaceChapterId(contentId, oldId, newId)
+                    db.getBookmarksDao().replaceChapterId(contentId, oldId, newId)
+                }
+            }
+        }.onFailure {
+            it.printStackTraceDebug()
         }
     }
 

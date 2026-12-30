@@ -1200,7 +1200,12 @@ class DownloadWorker @AssistedInject constructor(
                 repo.getPages(chapter.value, nextChapterUrl)
             } ?: continue
             if (pages.isEmpty()) {
+                // No pages is a per-chapter failure, not a whole-download failure:
+                // skip this chapter and keep the rest (Kotatsu parity).
                 Log.d("DownloadWorker", "processStandardChapters empty pages: idx=$chapterIndex title=${chapter.value.title}")
+                output.discardChapter(chapter.value)
+                publishState(currentState.copy(downloadedChapters = currentState.downloadedChapters + 1))
+                continue
             }
 
             println("DownloadWorker: Chapter ${chapter.index}: ${chapter.value.title}")
@@ -1270,7 +1275,11 @@ class DownloadWorker @AssistedInject constructor(
             }
 
             val pageCounter = AtomicInteger(0)
-            val successCounter = AtomicInteger(0)
+            // Kotatsu parity: stage every page first and commit the chapter only when all
+            // pages are present. The previous behaviour streamed pages straight into the
+            // archive and flushed when *any* page succeeded, producing partial chapters
+            // that the reader then failed on.
+            val stagedPages = arrayOfNulls<File>(pages.size)
             channelFlow {
                 val semaphore = Semaphore(settings.downloadThreads)
                 for ((pageIndex, page) in pages.withIndex()) {
@@ -1280,40 +1289,44 @@ class DownloadWorker @AssistedInject constructor(
                         val existingFile = tempDir.listFiles { _, name -> name.startsWith(prefix) }?.firstOrNull()
                         val file = semaphore.withPermit {
                             runFailsafe {
-                                if (existingFile != null && existingFile.length() > 0) {
-                                    existingFile
+                                // Resume/cache reuse only for verified images: a truncated
+                                // staged file must be fetched again, not zipped as a page.
+                                val reusable = existingFile?.takeIf { it.length() > 0 }?.let { candidate ->
+                                    val valid = runInterruptible(Dispatchers.IO) {
+                                        runCatching {
+                                            org.skepsun.kototoro.local.data.output.DownloadIntegrity.verifyImageFile(candidate)
+                                        }.isSuccess
+                                    }
+                                    if (valid) candidate else null.also { candidate.delete() }
+                                }
+                                if (reusable != null) {
+                                    reusable
                                 } else {
                                     val url = repo.getPageUrl(page)
-                                            val downloadedFile = cache[url]
-                                                ?: downloadFile(repo, url, destination, page = page)
-                                            val ext = downloadedFile.extension.takeIf { it != "tmp" } ?: "jpg"
-                                            val targetFile = File(tempDir, prefix + ext)
-                                            val moved = downloadedFile.extension == "tmp" &&
-                                                downloadedFile.parentFile == destination &&
-                                                downloadedFile.renameTo(targetFile)
-                                            if (!moved) {
-                                                downloadedFile.copyTo(targetFile, overwrite = true)
-                                            }
-                                            if (!moved && downloadedFile.extension == "tmp") {
-                                                downloadedFile.deleteAwait()
-                                            }
+                                    val downloadedFile = cache[url]?.takeIf { candidate ->
+                                        runInterruptible(Dispatchers.IO) {
+                                            runCatching {
+                                                org.skepsun.kototoro.local.data.output.DownloadIntegrity.verifyImageFile(candidate)
+                                            }.isSuccess
+                                        }
+                                    } ?: downloadFile(repo, url, destination, page = page)
+                                    val ext = downloadedFile.extension.takeIf { it != "tmp" } ?: "jpg"
+                                    val targetFile = File(tempDir, prefix + ext)
+                                    val moved = downloadedFile.extension == "tmp" &&
+                                        downloadedFile.parentFile == destination &&
+                                        downloadedFile.renameTo(targetFile)
+                                    if (!moved) {
+                                        downloadedFile.copyTo(targetFile, overwrite = true)
+                                    }
+                                    if (!moved && downloadedFile.extension == "tmp") {
+                                        downloadedFile.deleteAwait()
+                                    }
                                     targetFile
                                 }
                             }
                         }
-                        val success = file?.let { downloadedFile ->
-                            // Network permits cover URL resolution and response transfer only;
-                            // serialized SAF/ZIP writes must not block other page requests.
-                            output.addPage(
-                                chapter = chapter,
-                                file = downloadedFile,
-                                pageNumber = pageIndex,
-                                type = getMediaType(downloadedFile.name, downloadedFile),
-                            )
-                            true
-                        } ?: false
-                        if (success) {
-                            successCounter.incrementAndGet()
+                        if (file != null) {
+                            stagedPages[pageIndex] = file
                             send(pageIndex)
                         }
                     }
@@ -1338,11 +1351,30 @@ class DownloadWorker @AssistedInject constructor(
                     ),
                 )
             }
-            if (successCounter.get() == 0) {
-                throw IOException("No pages downloaded for chapter: ${chapter.value.title ?: chapter.value.id}")
-            }
-            if (output.flushChapter(chapter.value)) {
+            if (stagedPages.any { it == null }) {
+                // Never save or index an incomplete chapter (Kotatsu parity).
+                Log.w(
+                    "DownloadWorker",
+                    "Discarding incomplete chapter ${chapter.value.title ?: chapter.value.id}: " +
+                        "${stagedPages.count { it == null }} of ${pages.size} pages missing",
+                )
                 tempDir.deleteRecursively()
+                output.discardChapter(chapter.value)
+                publishState(currentState.copy(downloadedChapters = currentState.downloadedChapters + 1))
+                continue
+            }
+            for (pageIndex in stagedPages.indices) {
+                val staged = checkNotNull(stagedPages[pageIndex])
+                output.addPage(
+                    chapter = chapter,
+                    file = staged,
+                    pageNumber = pageIndex,
+                    type = getMediaType(staged.name, staged),
+                )
+            }
+            val flushed = output.flushChapter(chapter.value)
+            tempDir.deleteRecursively()
+            if (flushed) {
                 runCatchingCancellable {
                     localStorageChanges.emit(LocalContentParser(output.rootFile, applicationContext.cacheDir).getContent(withDetails = false))
                 }.onFailure(Throwable::printStackTraceDebug)
@@ -1797,6 +1829,7 @@ class DownloadWorker @AssistedInject constructor(
         headers: Map<String, String> = emptyMap(),
         page: ContentPage? = null,
         isCover: Boolean = false,
+        verifyAsImage: Boolean = true,
     ): File {
         if (url.startsWith("data:", ignoreCase = true)) {
             val data = url.removePrefix("data:")
@@ -1813,8 +1846,18 @@ class DownloadWorker @AssistedInject constructor(
                 URLDecoder.decode(contentPart, "UTF-8").toByteArray(Charsets.UTF_8)
             }
             val file = destination.createTempFile(ext)
-            file.sink(append = false).buffer().use { sink ->
-                sink.write(bytes)
+            try {
+                file.sink(append = false).buffer().use { sink ->
+                    sink.write(bytes)
+                }
+                if (verifyAsImage) {
+                    runInterruptible(Dispatchers.IO) {
+                        org.skepsun.kototoro.local.data.output.DownloadIntegrity.verifyImageFile(file)
+                    }
+                }
+            } catch (e: Exception) {
+                file.delete()
+                throw e
             }
             return file
         }
@@ -1829,6 +1872,11 @@ class DownloadWorker @AssistedInject constructor(
                 cr.openSource(uri).use { input ->
                     file.sink(append = false).buffer().use {
                         it.writeAllCancellable(input)
+                    }
+                }
+                if (verifyAsImage) {
+                    runInterruptible(Dispatchers.IO) {
+                        org.skepsun.kototoro.local.data.output.DownloadIntegrity.verifyImageFile(file)
                     }
                 }
             } catch (e: Exception) {
@@ -1858,6 +1906,9 @@ class DownloadWorker @AssistedInject constructor(
                                 input.copyTo(output)
                             }
                         }
+                    }
+                    if (verifyAsImage) {
+                        org.skepsun.kototoro.local.data.output.DownloadIntegrity.verifyImageFile(file)
                     }
                 }
             } catch (e: Exception) {
@@ -1902,12 +1953,24 @@ class DownloadWorker @AssistedInject constructor(
                 var bytesWritten = 0L
                 try {
                     val body = response.body ?: error("Response body is null")
+                    val expectedLength = body.contentLength()
                     body.use {
                         file = destination.createTempFile(
                             ext = MimeTypes.getExtension(body.contentType()?.toMimeType())
                         )
                         file.sink(append = false).buffer().use { sink ->
                             bytesWritten = sink.writeAllCancellable(body.source())
+                        }
+                    }
+                    // Kotatsu parity: reject truncated bodies and HTML error pages served
+                    // with HTTP 200 instead of zipping them as pages (reader then errors).
+                    if (verifyAsImage) {
+                        val downloaded = checkNotNull(file)
+                        runInterruptible(Dispatchers.IO) {
+                            org.skepsun.kototoro.local.data.output.DownloadIntegrity.verifyImageFile(
+                                downloaded,
+                                expectedLength,
+                            )
                         }
                     }
                 } catch (e: Exception) {
@@ -1975,7 +2038,7 @@ class DownloadWorker @AssistedInject constructor(
         // 下载EPUB文件到临时位置
         val tempFile = try {
             println("DownloadWorker.downloadEpubChapter: Calling downloadFile...")
-            val file = downloadFile(repo, epubUrl, destination, useProxy = true, page = page)
+            val file = downloadFile(repo, epubUrl, destination, useProxy = true, page = page, verifyAsImage = false)
             println("DownloadWorker.downloadEpubChapter: Downloaded to ${file.absolutePath}, size=${file.length()} bytes")
             file
         } catch (e: Exception) {
@@ -2141,7 +2204,7 @@ class DownloadWorker @AssistedInject constructor(
         // IMPORTANT: useProxy = true to ensure cookies are sent for authentication
         val tempFile = try {
             android.util.Log.d("DownloadWorker", "downloadEbookToStorage: Downloading file with authentication...")
-            downloadFile(repo, ebookUrl, destination, useProxy = true, page = page)
+            downloadFile(repo, ebookUrl, destination, useProxy = true, page = page, verifyAsImage = false)
         } catch (e: Exception) {
             android.util.Log.e("DownloadWorker", "downloadEbookToStorage: Download failed", e)
             throw e

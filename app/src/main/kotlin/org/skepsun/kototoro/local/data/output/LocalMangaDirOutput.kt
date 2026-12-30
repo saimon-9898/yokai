@@ -1,5 +1,6 @@
 package org.skepsun.kototoro.local.data.output
 
+import com.github.tvbox.osc.base.App
 import com.hippo.unifile.UniFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
@@ -32,6 +33,11 @@ class LocalContentDirOutput(
     private data class ChapterOutput(val chapterId: Long, val zip: ZipOutput, val targetName: String)
 
     private val chaptersOutput = HashMap<ContentChapter, ChapterOutput>()
+    // Chapters are only indexed once their archive is verified and in place (Kotatsu parity):
+    // a chapter abandoned mid-download must never leave an index entry pointing at a missing
+    // or half-written file.
+    private val pendingChapters = HashMap<ContentChapter, Pair<IndexedValue<ContentChapter>, ChapterOutput>>()
+    private val chapterPageCounts = HashMap<ContentChapter, Int>()
     val index = ContentIndex(rootFile.findFile(ENTRY_NAME_INDEX)?.openInputStreamCompatOrNull()?.bufferedReader()?.use { it.readText() })
     private val mutex = Mutex()
 
@@ -52,9 +58,13 @@ class LocalContentDirOutput(
             }
         }
         val actualName = runInterruptible(Dispatchers.IO) {
-            val target = rootFile.createFileOrThrow(name)
-            file.inputStream().use { input -> target.openOutputStream().use(input::copyTo) }
-            target.name?.takeIf(String::isNotBlank) ?: name
+            val tmp = File.createTempFile("cover_", SUFFIX_TMP, cacheDir)
+            try {
+                file.inputStream().use { input -> tmp.outputStream().use(input::copyTo) }
+                rootFile.replaceChildWithSourceFile(tmp, name, App.getInstance().contentResolver)
+            } finally {
+                tmp.delete()
+            }
         }
         index.setCoverEntry(actualName)
         flushIndex()
@@ -80,7 +90,8 @@ class LocalContentDirOutput(
             runInterruptible(Dispatchers.IO) {
                 output.zip.put(name, file)
             }
-            index.addChapter(chapter, chapterFileName(chapter), null)
+            pendingChapters[chapter.value] = chapter to output
+            chapterPageCounts[chapter.value] = (chapterPageCounts[chapter.value] ?: 0) + 1
         }
 
     override suspend fun putChapterImages(chapterId: Long, remoteImages: Map<String, String>) =
@@ -91,25 +102,46 @@ class LocalContentDirOutput(
 
     override suspend fun flushChapter(chapter: ContentChapter): Boolean = mutex.withLock {
         val output = chaptersOutput.remove(chapter) ?: return@withLock false
-        val actualName = output.flushAndFinish()
+        val pending = pendingChapters.remove(chapter)
+        val pageCount = chapterPageCounts.remove(chapter) ?: 0
+        val actualName = output.flushAndFinish(pageCount.coerceAtLeast(1))
+        pending?.let { (indexed, _) -> index.addChapter(indexed, actualName, null) }
         index.setChapterFileName(output.chapterId, actualName)
         flushIndex()
         true
     }
 
+    override suspend fun discardChapter(chapter: ContentChapter) = mutex.withLock {
+        pendingChapters.remove(chapter)
+        chapterPageCounts.remove(chapter)
+        val output = chaptersOutput.remove(chapter) ?: return@withLock
+        output.zip.closeQuietly()
+        output.zip.file.deleteAwait()
+    }
+
     override suspend fun finish() = mutex.withLock {
-        for (output in chaptersOutput.values) {
-            val actualName = output.flushAndFinish()
+        for ((chapter, output) in chaptersOutput) {
+            val pageCount = chapterPageCounts[chapter] ?: 0
+            val actualName = output.flushAndFinish(pageCount.coerceAtLeast(1))
+            pendingChapters[chapter]?.let { (indexed, _) ->
+                index.addChapter(indexed, actualName, null)
+            }
             index.setChapterFileName(output.chapterId, actualName)
         }
         chaptersOutput.clear()
+        pendingChapters.clear()
+        chapterPageCounts.clear()
         flushIndex()
     }
 
     override suspend fun cleanup() = mutex.withLock {
         for (output in chaptersOutput.values) {
+            output.zip.closeQuietly()
             output.zip.file.deleteAwait()
         }
+        chaptersOutput.clear()
+        pendingChapters.clear()
+        chapterPageCounts.clear()
     }
 
     override fun close() {
@@ -128,7 +160,9 @@ class LocalContentDirOutput(
         // A stale chapter list (cached library entry, earlier partial removal) may name chapters the
         // index no longer has; skip those instead of refusing the whole batch.
         val targetIds = ids.filterTo(LinkedHashSet(ids.size)) { it in knownIds }
-        check(targetIds.isNotEmpty() || ids.isEmpty()) { "${ids.size} chapters were not removed: not found" }
+        // Ids the index no longer knows were already removed (or never downloaded): the
+        // desired end state is reached, so a fully stale batch is a no-op, not an error.
+        if (targetIds.isEmpty()) return@withLock
 
         var failure: Throwable? = null
         val selectedByFile = targetIds.groupBy { id -> index.getChapterFileName(id) }
@@ -153,15 +187,24 @@ class LocalContentDirOutput(
 
     private fun deleteChapterFile(fileName: String) {
         if (fileName.isEmpty()) {
+            // Loose-image chapter at the title root. Never the cover: it is library
+            // artwork shared by every remaining use of this folder, not a page.
+            val coverName = index.getCoverEntry()
             rootFile.listFiles().orEmpty()
                 .filter { child ->
-                    child.isFile && MimeTypes.getMimeTypeFromExtension(child.name.orEmpty())?.isImage == true
+                    child.isFile && child.name != coverName &&
+                        MimeTypes.getMimeTypeFromExtension(child.name.orEmpty())?.isImage == true
                 }
                 .forEach { image -> check(image.delete()) { "Failed to delete chapter image: $image" } }
             return
         }
         // Already gone (removed by hand or by an interrupted earlier attempt): nothing left to delete.
         val chapterFile = rootFile.resolveRelative(fileName)?.takeIf { it.exists() } ?: return
+        // Never the manga folder itself: a chapter address that resolved to the whole
+        // folder would take every chapter with it (Kotatsu guard).
+        check(runCatching { chapterFile.uri }.getOrNull() != runCatching { rootFile.uri }.getOrNull()) {
+            "Chapter file resolves to the manga folder itself: $chapterFile"
+        }
         val chapterUri = runCatching { chapterFile.uri }.getOrNull()
         val chapterPath = chapterFile.filePath
         check(chapterFile.delete()) { "Failed to delete chapter file: $chapterFile" }
@@ -185,7 +228,7 @@ class LocalContentDirOutput(
         index.setFrom(newIndex)
     }
 
-    private suspend fun ChapterOutput.flushAndFinish(): String = runInterruptible(Dispatchers.IO) {
+    private suspend fun ChapterOutput.flushAndFinish(minEntries: Int): String = runInterruptible(Dispatchers.IO) {
         val e: Throwable? = try {
             zip.finish()
             null
@@ -195,10 +238,20 @@ class LocalContentDirOutput(
             zip.close()
         }
         if (e == null) {
-            val target = rootFile.createFileOrThrow(targetName)
-            zip.file.inputStream().use { input -> target.openOutputStream().use(input::copyTo) }
-            zip.file.delete()
-            target.name?.takeIf(String::isNotBlank) ?: targetName
+            try {
+                // Never replace a good archive with an unverified one (Kotatsu parity).
+                DownloadIntegrity.verifyZipArchive(zip.file, minEntries = minEntries)
+                val actualName = rootFile.replaceChildWithSourceFile(
+                    zip.file,
+                    targetName,
+                    App.getInstance().contentResolver,
+                )
+                zip.file.delete()
+                actualName
+            } catch (verifyError: Throwable) {
+                zip.file.delete()
+                throw verifyError
+            }
         } else {
             zip.file.delete()
             throw e
@@ -215,11 +268,16 @@ class LocalContentDirOutput(
         var targetUri: Uri? = null
         var targetPath: String? = null
         val actualName = runInterruptible(Dispatchers.IO) {
-            val target = rootFile.createFileOrThrow(targetName)
-            sourceFile.inputStream().use { input -> target.openOutputStream().use(input::copyTo) }
-            targetUri = runCatching { target.uri }.getOrNull()
-            targetPath = target.filePath
-            target.name?.takeIf(String::isNotBlank) ?: targetName
+            val storedName = rootFile.replaceChildWithSourceFile(
+                sourceFile,
+                targetName,
+                App.getInstance().contentResolver,
+            )
+            rootFile.findFile(storedName)?.let { target ->
+                targetUri = runCatching { target.uri }.getOrNull()
+                targetPath = target.filePath
+            }
+            storedName
         }
         targetUri?.let(LocalPdfPages::evictPdfRenderer)
         targetPath?.let { path -> LocalPdfPages.evictPdfRenderer(File(path)) }
@@ -260,8 +318,15 @@ class LocalContentDirOutput(
     }
 
     private suspend fun flushIndex() = runInterruptible(Dispatchers.IO) {
-        val target = rootFile.createFileOrThrow(ENTRY_NAME_INDEX)
-        target.openOutputStream().bufferedWriter().use { it.write(index.toString()) }
+        // Atomic replace (Kotatsu parity): an interrupted direct write used to truncate
+        // index.json in place, making the whole title vanish from the library.
+        val tmp = File.createTempFile("index_", SUFFIX_TMP, cacheDir)
+        try {
+            tmp.writeText(index.toString(), Charsets.UTF_8)
+            rootFile.replaceChildWithSourceFile(tmp, ENTRY_NAME_INDEX, App.getInstance().contentResolver)
+        } finally {
+            tmp.delete()
+        }
     }
 
     /**
@@ -332,14 +397,15 @@ class LocalContentDirOutput(
 
         // 第二步：保存EPUB文件（保持.epub扩展名，Requirement 1.1 & 1.2）
         // Generate filename that preserves .epub extension
-        val chapterFileName = generateEpubChapterFileName(chapter, epubFile)
-        val targetFile = rootFile.createFileOrThrow(chapterFileName)
+        val requestedEpubName = generateEpubChapterFileName(chapter, epubFile)
+        val chapterFileName = rootFile.replaceChildWithSourceFile(
+            epubFile,
+            requestedEpubName,
+            App.getInstance().contentResolver,
+        )
+        val targetFile = rootFile.findFile(chapterFileName) ?: rootFile.createFileOrThrow(chapterFileName)
 
         android.util.Log.i("LocalContentDirOutput", "addEpubChapter: Target file=${targetFile.uri}")
-
-        runInterruptible(Dispatchers.IO) {
-            epubFile.inputStream().use { input -> targetFile.openOutputStream().use(input::copyTo) }
-        }
 
         println("LocalContentDirOutput.addEpubChapter: File saved with .epub extension, size=${targetFile.length()}")
 

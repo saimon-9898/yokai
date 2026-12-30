@@ -109,3 +109,68 @@ fun ContentResolver.openInputStreamCompatOrNull(uri: Uri): InputStream? =
     runCatching { openInputStreamCompat(uri) }.getOrNull()
 
 fun ContentResolver.openSourceCompat(uri: Uri): Source = openInputStreamCompat(uri).source()
+
+/**
+ * Replaces the child named [targetName] of this directory with the bytes of [source] file
+ * without destroying the previous copy before the new one is complete (Kotatsu parity:
+ * `DownloadIntegrity.replaceFileAtomically`).
+ *
+ * The source is first streamed to `<targetName>.tmp` *in the same directory* (same volume,
+ * so the final move is a rename), then:
+ * - file-path roots: atomic same-directory rename via [DownloadIntegrity.replaceFileAtomically];
+ * - SAF roots: the old target is deleted only after the tmp copy is fully written, then the
+ *   tmp document is renamed into place with [DocumentsContract.renameDocument];
+ * - any other provider: falls back to copying the tmp stream over a freshly created target,
+ *   still leaving the old target untouched until the tmp copy succeeded.
+ *
+ * @return the actual stored file name (providers may normalize the requested name).
+ */
+fun UniFile.replaceChildWithSourceFile(
+    source: File,
+    targetName: String,
+    resolver: ContentResolver,
+): String {
+    val tmpName = "$targetName.tmp"
+    findFile(tmpName)?.delete()
+    val tmp = createFileOrThrow(tmpName)
+    source.inputStream().use { input -> tmp.openOutputStream().use(input::copyTo) }
+
+    fun fallbackCopy(): String {
+        val target = createFileOrThrow(targetName)
+        tmp.openInputStreamCompat().use { input -> target.openOutputStream().use(input::copyTo) }
+        tmp.delete()
+        return target.name?.takeIf(String::isNotBlank) ?: targetName
+    }
+
+    // File-path roots (incl. app-private and MANAGE_EXTERNAL_STORAGE trees): true atomic rename.
+    val parentPath = runCatching { filePath }.getOrNull()
+    val tmpPath = runCatching { tmp.filePath }.getOrNull()
+    if (parentPath != null && tmpPath != null) {
+        val tmpFile = File(tmpPath)
+        if (tmpFile.isFile) {
+            try {
+                DownloadIntegrity.replaceFileAtomically(tmpFile, File(parentPath, targetName))
+                return findFile(targetName)?.name?.takeIf(String::isNotBlank) ?: targetName
+            } catch (e: Exception) {
+                tmpFile.delete()
+                throw e
+            }
+        }
+    }
+
+    // SAF roots: delete-then-rename only after the tmp copy is complete.
+    val renamedName = runCatching {
+        findFile(targetName)?.delete()
+        val renamedUri = DocumentsContract.renameDocument(resolver, tmp.uri, targetName)
+            ?: return@runCatching null
+        runCatching { DocumentsContract.getDocumentId(renamedUri).substringAfterLast('/') }
+            .getOrNull()
+    }.getOrNull()
+    if (renamedName == targetName) {
+        return targetName
+    }
+    if (tmp.exists()) {
+        return fallbackCopy()
+    }
+    return renamedName?.takeIf(String::isNotBlank) ?: targetName
+}

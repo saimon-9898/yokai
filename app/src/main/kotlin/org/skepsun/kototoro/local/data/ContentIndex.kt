@@ -95,19 +95,13 @@ class ContentIndex(source: String?) {
                 val chapterIdStr = chapter.id.toString()
                 val isLocalChapter = chapter.source.isLocal || chapter.url.isLocalChapterUrl()
                 if (!chaptersJson.has(chapterIdStr)) {
-                    if (!manga.isLocal && isLocalChapter) return@forEachIndexed
-                    val jo = JSONObject()
-                    jo.put(KEY_NUMBER, chapter.number)
-                    jo.put(KEY_ORDER, index + 1)
-                    jo.put(KEY_VOLUME, chapter.volume)
-                    jo.put(KEY_URL, chapter.url)
-                    jo.put(KEY_NAME, chapter.title.orEmpty())
-                    jo.put(KEY_UPLOAD_DATE, chapter.uploadDate)
-                    jo.put(KEY_SCANLATOR, chapter.scanlator)
-                    jo.put(KEY_BRANCH, chapter.branch)
-                    jo.put(KEY_SOURCE, chapter.source.name)
-                    // Note: KEY_FILE and KEY_ENTRIES are not set here as it's not downloaded yet
-                    chaptersJson.put(chapterIdStr, jo)
+                    // Kotatsu parity: the persisted index only ever lists downloaded chapters.
+                    // Writing every remote chapter here (without file/entries) made other
+                    // readers treat undownloaded chapters as downloaded — their pages then
+                    // fail with no entries pattern — and made local details show ghosts.
+                    // Chapters are recorded by addChapter() when their archive is flushed;
+                    // metadata of already-downloaded chapters is refreshed in the branch below.
+                    return@forEachIndexed
                 } else {
                     // Update existing entry with potentially new info (e.g. title, number)
                     // but keep KEY_FILE and KEY_ENTRIES if present

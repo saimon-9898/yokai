@@ -35,6 +35,14 @@ sealed class LocalContentOutput(
 
     abstract suspend fun flushChapter(chapter: ContentChapter): Boolean
 
+    /**
+     * Drops a chapter that was abandoned before completion (e.g. a page failed to download).
+     * Nothing it staged may reach the index or the title folder (Kotatsu parity). The default
+     * is a no-op for outputs that only commit on [finish] (single-CBZ: incomplete chapters are
+     * simply never added by the worker).
+     */
+    open suspend fun discardChapter(chapter: ContentChapter) = Unit
+
     abstract suspend fun finish()
 
     abstract suspend fun cleanup()
@@ -97,7 +105,7 @@ sealed class LocalContentOutput(
                         }
 
                         zip?.isFile == true -> if (canWriteTo(zip, manga, cacheDir)) {
-                            LocalContentZipOutput(zip, manga, cacheDir)
+                            LocalContentZipOutput(zip, manga, cacheDir, parentFile = root.file)
                         } else {
                             continue
                         }
@@ -106,6 +114,7 @@ sealed class LocalContentOutput(
                             DownloadFormat.AUTOMATIC -> null
                             DownloadFormat.SINGLE_CBZ -> LocalContentZipOutput(
                                 root.file.createFileOrThrow("$fileName.cbz"), manga, cacheDir,
+                                parentFile = root.file,
                             )
                             DownloadFormat.MULTIPLE_CBZ -> LocalContentDirOutput(
                                 root.file.createDirectoryOrThrow(fileName), manga, cacheDir,

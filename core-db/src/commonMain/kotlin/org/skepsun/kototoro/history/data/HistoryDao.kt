@@ -174,6 +174,13 @@ abstract class HistoryDao {
     @Query("UPDATE history SET furthest_chapter_id = :furthestChapterId WHERE manga_id = :mangaId")
     abstract suspend fun setFurthestChapter(mangaId: Long, furthestChapterId: Long)
 
+    /**
+     * Points this title's reading place at a renumbered chapter (local chapter deletion
+     * shifts positional ids; Kotatsu `ChapterIdRemap` parity).
+     */
+    @Query("UPDATE history SET chapter_id = :newChapterId WHERE manga_id = :mangaId AND chapter_id = :oldChapterId")
+    abstract suspend fun replaceChapterId(mangaId: Long, oldChapterId: Long, newChapterId: Long)
+
     @Transaction
     open suspend fun upsert(entity: HistoryEntity): Boolean {
         return if (update(entity) == 0) {
