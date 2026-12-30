@@ -14,7 +14,6 @@ import kotlinx.coroutines.withContext
 import okio.buffer
 import okio.sink
 import org.skepsun.kototoro.core.exceptions.UnsupportedFileException
-import org.skepsun.kototoro.core.util.ext.openSource
 import org.skepsun.kototoro.core.util.ext.resolveName
 import org.skepsun.kototoro.core.util.ext.writeAllCancellable
 import org.skepsun.kototoro.local.data.LocalStorageChanges
@@ -23,6 +22,7 @@ import org.skepsun.kototoro.local.data.LocalStorageRoot
 import org.skepsun.kototoro.local.data.hasZipExtension
 import org.skepsun.kototoro.local.data.input.LocalContentParser
 import org.skepsun.kototoro.local.data.output.openInputStreamCompat
+import org.skepsun.kototoro.local.data.output.openSourceCompat
 import org.skepsun.kototoro.local.domain.model.LocalContent
 import java.io.File
 import java.io.IOException
@@ -282,7 +282,7 @@ class SingleContentImporter @Inject constructor(
     }
 
     private suspend fun copyUriTo(uri: Uri, target: UniFile) {
-        runInterruptible { contentResolver.openSource(uri) }.use { input ->
+        runInterruptible { contentResolver.openSourceCompat(uri) }.use { input ->
             target.openOutputStream().sink().buffer().use { output ->
                 output.writeAllCancellable(input)
             }
@@ -321,6 +321,8 @@ class SingleContentImporter @Inject constructor(
         isDirectory: Boolean,
         copy: suspend (UniFile) -> Unit,
     ): LocalContent {
+        // Only staging nodes created by this importer are removed here. Import
+        // sources are always copied into staging, never moved or deleted.
         root.file.listFiles().orEmpty()
             .filter { it.name?.startsWith(LocalImportSupport.IMPORT_STAGING_PREFIX) == true }
             .forEach(UniFile::delete)
@@ -400,7 +402,9 @@ class SingleContentImporter @Inject constructor(
     }
 
     private suspend fun DocumentFile.source() = runInterruptible(Dispatchers.IO) {
-        contentResolver.openSource(uri)
+        // SAF/MediaStore opens can be denied for files created by a previous install
+        // signature; fall back to a direct read for primary-storage documents.
+        contentResolver.openSourceCompat(uri)
     }
 
     private fun DocumentFile.requireName(): String {

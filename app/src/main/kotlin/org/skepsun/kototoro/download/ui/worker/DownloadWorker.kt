@@ -113,6 +113,7 @@ import org.skepsun.kototoro.local.data.TempFileFilter
 import org.skepsun.kototoro.local.data.input.LocalContentParser
 import org.skepsun.kototoro.local.data.output.LocalContentOutput
 import org.skepsun.kototoro.local.data.output.LocalContentDirOutput
+import org.skepsun.kototoro.local.data.output.openInputStreamCompat
 import org.skepsun.kototoro.local.data.output.openInputStreamCompatOrNull
 import org.skepsun.kototoro.local.domain.ContentLock
 import org.skepsun.kototoro.local.domain.model.LocalContent
@@ -2438,7 +2439,7 @@ class DownloadWorker @AssistedInject constructor(
                 check(partialFile.length() > 0L) { "Video download produced an empty file" }
                 outputFile.delete()
                 if (!partialFile.renameTo(fileName)) {
-                    partialFile.openInputStream().use { input ->
+                    partialFile.openInputStreamCompat().use { input ->
                         outputFile.openOutputStream(false).use { output -> input.copyTo(output) }
                     }
                     partialFile.delete()

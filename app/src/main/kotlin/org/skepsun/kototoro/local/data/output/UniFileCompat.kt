@@ -1,6 +1,11 @@
 package org.skepsun.kototoro.local.data.output
 
+import android.content.ContentResolver
+import android.net.Uri
+import android.provider.DocumentsContract
 import com.hippo.unifile.UniFile
+import okio.Source
+import okio.source
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.InputStream
@@ -32,3 +37,58 @@ fun UniFile.openInputStreamCompat(): InputStream {
 
 fun UniFile.openInputStreamCompatOrNull(): InputStream? =
     runCatching { openInputStreamCompat() }.getOrNull()
+
+/**
+ * Resolves an ExternalStorageProvider document/tree URI on the primary volume to a
+ * plain file path, or null for other providers/volumes. Used to bypass MediaStore-backed
+ * document opens that are denied ("has no access") for files created by a previous
+ * install signature, when the app holds All-Files/Media access.
+ */
+fun Uri.resolvePrimaryFilePathOrNull(): String? {
+    if (scheme != ContentResolver.SCHEME_CONTENT) return null
+    if (authority != "com.android.externalstorage.documents") return null
+    val docId = runCatching {
+        if (DocumentsContract.isTreeUri(this)) {
+            DocumentsContract.getTreeDocumentId(this)
+        } else {
+            DocumentsContract.getDocumentId(this)
+        }
+    }.getOrNull() ?: return null
+    val separator = docId.indexOf(':')
+    if (separator < 0) return null
+    if (!docId.substring(0, separator).equals("primary", ignoreCase = true)) return null
+    val relative = docId.substring(separator + 1)
+    return if (relative.isBlank()) "/storage/emulated/0" else "/storage/emulated/0/$relative"
+}
+
+/**
+ * Opens [uri] via the resolver, falling back to a direct file-path read for
+ * primary-storage documents when the resolver open is denied or returns null
+ * (see [resolvePrimaryFilePathOrNull]). The original failure is propagated when
+ * the fallback is unavailable or also fails.
+ */
+fun ContentResolver.openInputStreamCompat(uri: Uri): InputStream {
+    var failure: Exception? = null
+    try {
+        openInputStream(uri)?.let { return it }
+    } catch (e: Exception) {
+        failure = e
+    }
+    val path = uri.resolvePrimaryFilePathOrNull()
+    if (!path.isNullOrBlank()) {
+        val direct = File(path)
+        if (direct.isFile) {
+            return try {
+                direct.inputStream()
+            } catch (e: Exception) {
+                throw failure ?: e
+            }
+        }
+    }
+    throw failure ?: FileNotFoundException("Cannot open $uri")
+}
+
+fun ContentResolver.openInputStreamCompatOrNull(uri: Uri): InputStream? =
+    runCatching { openInputStreamCompat(uri) }.getOrNull()
+
+fun ContentResolver.openSourceCompat(uri: Uri): Source = openInputStreamCompat(uri).source()

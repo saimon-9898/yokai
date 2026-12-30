@@ -74,6 +74,11 @@ The APK is customized around specific plugins/extensions. Goal: make the app ada
   - Filters: all filter option flows are now Eagerly preloaded in `FilterCoordinator`; dynamic-node loading is failure-isolated so one bad source call can't blank the sheet forever; auto-saved filters apply on first real emission instead of a stale empty read. Mihon `invalidateFilterOptions` already cleared dynamic cache.
   - hentai2read: root cause is the site redesign (series moved to /doujinshi/<id>-<slug>, reader to /reader/<slug>/<chapterId>/page-1 with embedded JSON images) — the legacy extension targets the dead structure. Added built-in `Hentai2Read` source verified against the live site (search `/search?q=&page=`, embedded-JSON chapters/images). NOTE: UI features above are compiled APK code and require this build; source selectors can later live-update via extension/rule-pack updates without recompiling.
 
+- 2026-12-30 addendum (local downloads SAF/MediaStore denial):
+  - Downloads under /storage/emulated/0/Yokai/downloads failed to open with `com.android.externalstorage has no access to content://media/external_primary/file/<id>` (owner-less MediaStore rows from a previous install signature). Completed the file-path fallback: new `ContentResolver.openInputStreamCompat/openSourceCompat` + `Uri.resolvePrimaryFilePathOrNull()` in `UniFileCompat.kt`; importer `copyUriTo`/`DocumentFile.source()`, `LocalNovelRepository`, `HlsResumeSupport`, `DownloadWorker` partial-file copy, and `PageSaveHelper` now use it. Importer verified copy-to-staging only (never deletes/moves sources; guard comment added).
+  - **WARNING for agents/hardware ops: NEVER run `adb shell content delete` on MediaStore paths under downloads** — MediaProvider delete unlinks the underlying files (lost ~18GB / 976 chapters on 2026-12-30 during diagnosis; empty trash). Recovery is re-download only. Inventories/checklist live in the device home (outside repo): `yokai-downloads-inventory.md`, `yokai-redownload-map.md`, `yokai-redownload-checklist.md` (~808/976 chapters mapped to original source+URL).
+  - Local Gradle compile is blocked under Termux (`SystemInfo is not available` on Android kernel); verify via GitHub CI on branch `dynamic`.
+
 ## Work plan
 
 ### Phase A — Analysis (do first)

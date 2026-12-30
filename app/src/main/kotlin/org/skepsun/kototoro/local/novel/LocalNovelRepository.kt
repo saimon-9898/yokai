@@ -15,6 +15,7 @@ import org.skepsun.kototoro.local.data.importer.LocalImportSupport
 import org.skepsun.kototoro.local.data.importer.LocalImportKind
 import org.skepsun.kototoro.local.data.hasZipExtension
 import org.skepsun.kototoro.local.data.input.LocalContentParser
+import org.skepsun.kototoro.local.data.output.openInputStreamCompat
 import org.skepsun.kototoro.local.epub.parseEpubChapterReference
 import org.skepsun.kototoro.local.epub.resolveLocalEpubFile
 import org.skepsun.kototoro.local.domain.model.LocalContent
@@ -134,7 +135,7 @@ class LocalNovelRepository @Inject constructor(
         return runInterruptible(Dispatchers.IO) {
             val file = UniFile.fromUri(App.getInstance(), uri) ?: return@runInterruptible null
             if (file.name?.endsWith(".txt", ignoreCase = true) != true) return@runInterruptible null
-            val text = file.openInputStream().bufferedReader().use { it.readText() }.removePrefix("\uFEFF")
+            val text = file.openInputStreamCompat().bufferedReader().use { it.readText() }.removePrefix("\uFEFF")
             NovelChapterContent(NovelHtmlNormalizer.fromPlainText(text))
         }
     }

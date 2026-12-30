@@ -5,6 +5,7 @@ import okio.BufferedSink
 import okio.buffer
 import okio.sink
 import org.skepsun.kototoro.download.domain.DownloadByteProgress
+import org.skepsun.kototoro.local.data.output.openInputStreamCompat
 import java.io.RandomAccessFile
 
 internal data class HlsResumeState(
@@ -54,7 +55,7 @@ internal class UniFileHlsOutputTarget(
         ?.takeIf { it.exists() && it.length() > 0L }
         ?.let { file ->
             runCatching {
-                file.openInputStream().bufferedReader().use { it.readLines() }
+                file.openInputStreamCompat().bufferedReader().use { it.readLines() }
             }.getOrNull()
         }
 

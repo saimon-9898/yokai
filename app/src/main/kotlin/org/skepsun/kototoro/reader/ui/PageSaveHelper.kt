@@ -30,6 +30,7 @@ import okio.Source
 import okio.buffer
 import okio.openZip
 import okio.sink
+import org.skepsun.kototoro.local.data.output.openInputStreamCompatOrNull
 import okio.source
 import org.skepsun.kototoro.R
 import org.skepsun.kototoro.core.LocalizedAppContext
@@ -417,7 +418,7 @@ class PageSaveHelper @AssistedInject constructor(
             .source(requireNotNull(uri.fragment).toPath())
 
         uri.isContentZipUri() -> ContentZipArchive.openEntry(context.contentResolver, uri).source()
-        uri.scheme == ContentResolver.SCHEME_CONTENT -> context.contentResolver.openInputStream(uri)?.source()
+        uri.scheme == ContentResolver.SCHEME_CONTENT -> context.contentResolver.openInputStreamCompatOrNull(uri)?.source()
             ?: throw IOException("Input stream is null: $uri")
 
         else -> throw IllegalArgumentException("Bad uri $uri: unsupported scheme")
