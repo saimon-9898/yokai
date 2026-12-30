@@ -33,9 +33,18 @@ jobs:
         if [ -n "$YOKAI_DEBUG_KEYSTORE_B64" ]; then
           mkdir -p "$HOME/.android"
           printf '%s' "$YOKAI_DEBUG_KEYSTORE_B64" | base64 -d > "$HOME/.android/debug.keystore"
+          # Fail loud instead of silently signing with a fresh per-run key (AGP
+          # regenerates a corrupt/mismatched debug.keystore, causing package conflicts).
+          FP=$("$JAVA_HOME/bin/keytool" -list -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey 2>/dev/null | grep -o 'SHA256: [0-9A-F:]*' | cut -d' ' -f2)
+          echo "Installed debug keystore fingerprint: $FP"
+          if [ "$FP" != "D3:38:8A:C3:99:87:C0:1B:58:0E:F2:2E:15:61:40:FF:92:FC:89:65:95:85:6F:9A:F1:F4:8B:7C:86:08:18:DB" ]; then
+            echo "::error::YOKAI_DEBUG_KEYSTORE_B64 does not match the stable keystore D3:38...; refusing ephemeral signing"
+            exit 1
+          fi
           echo "Stable debug keystore installed (SHA-256 D3:38:8A:C3:99:87:C0:1B:58:0E:F2:2E:15:61:40:FF:92:FC:89:65:95:85:6F:9A:F1:F4:8B:7C:86:08:18:DB)"
         else
-          echo "No stable debug keystore secret; using runner-generated debug key"
+          echo "::error::YOKAI_DEBUG_KEYSTORE_B64 secret is missing; refusing ephemeral debug signing (would conflict with installed builds)"
+          exit 1
         fi
 
     # The app module compile (Kotlin daemon + Gradle daemon, 6G heaps each in
