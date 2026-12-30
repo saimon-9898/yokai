@@ -36,6 +36,7 @@ import org.skepsun.kototoro.local.data.importer.LocalImportKind
 import org.skepsun.kototoro.local.data.importer.LocalImportSupport
 import org.skepsun.kototoro.local.data.output.LocalContentOutput
 import org.skepsun.kototoro.local.data.output.LocalContentOutput.Companion.ENTRY_NAME_INDEX
+import org.skepsun.kototoro.local.data.output.openInputStreamCompatOrNull
 import org.skepsun.kototoro.local.data.output.LocalContentUtil
 import org.skepsun.kototoro.local.domain.ContentLock
 import org.skepsun.kototoro.local.domain.model.LocalContent
@@ -536,7 +537,7 @@ private fun UniFile.deleteEmptyContentRoot() {
     if (!exists()) return
     if (isDirectory) {
         val children = listFiles() ?: return
-        val coverEntry = findFile(ENTRY_NAME_INDEX)?.openInputStream()?.bufferedReader()?.use {
+        val coverEntry = findFile(ENTRY_NAME_INDEX)?.openInputStreamCompatOrNull()?.bufferedReader()?.use {
             ContentIndex(it.readText()).getCoverEntry()
         }
         if (children.any { !it.isFile || (it.name != ENTRY_NAME_INDEX && it.name != coverEntry) }) return

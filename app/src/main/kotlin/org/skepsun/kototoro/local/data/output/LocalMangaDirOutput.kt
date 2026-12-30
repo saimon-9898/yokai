@@ -32,7 +32,7 @@ class LocalContentDirOutput(
     private data class ChapterOutput(val chapterId: Long, val zip: ZipOutput, val targetName: String)
 
     private val chaptersOutput = HashMap<ContentChapter, ChapterOutput>()
-    val index = ContentIndex(rootFile.findFile(ENTRY_NAME_INDEX)?.openInputStream()?.bufferedReader()?.use { it.readText() })
+    val index = ContentIndex(rootFile.findFile(ENTRY_NAME_INDEX)?.openInputStreamCompatOrNull()?.bufferedReader()?.use { it.readText() })
     private val mutex = Mutex()
 
     init {

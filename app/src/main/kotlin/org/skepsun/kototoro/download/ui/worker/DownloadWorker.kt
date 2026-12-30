@@ -113,6 +113,7 @@ import org.skepsun.kototoro.local.data.TempFileFilter
 import org.skepsun.kototoro.local.data.input.LocalContentParser
 import org.skepsun.kototoro.local.data.output.LocalContentOutput
 import org.skepsun.kototoro.local.data.output.LocalContentDirOutput
+import org.skepsun.kototoro.local.data.output.openInputStreamCompatOrNull
 import org.skepsun.kototoro.local.domain.ContentLock
 import org.skepsun.kototoro.local.domain.model.LocalContent
 import org.skepsun.kototoro.video.data.VideoDownloadIndex
@@ -2333,7 +2334,7 @@ class DownloadWorker @AssistedInject constructor(
         findFile(name) ?: checkNotNull(createFile(name)) { "Cannot create file: $name" }
 
     private fun readVideoIndex(mangaDir: UniFile, manga: Content): org.skepsun.kototoro.local.data.ContentIndex {
-        val text = mangaDir.findFile("index.json")?.openInputStream()?.use { input ->
+        val text = mangaDir.findFile("index.json")?.openInputStreamCompatOrNull()?.use { input ->
             input.bufferedReader(Charsets.UTF_8).readText()
         }
         val existing = text?.let {

@@ -55,6 +55,8 @@ import org.skepsun.kototoro.local.data.LocalSafArchiveCache
 import org.skepsun.kototoro.local.data.hasZipExtension
 import org.skepsun.kototoro.local.data.isZipArchive
 import org.skepsun.kototoro.local.data.output.LocalContentOutput.Companion.ENTRY_NAME_INDEX
+import org.skepsun.kototoro.local.data.output.openInputStreamCompat
+import org.skepsun.kototoro.local.data.output.openInputStreamCompatOrNull
 import org.skepsun.kototoro.local.epub.LocalEpubParser
 import org.skepsun.kototoro.local.epub.buildEpubChapterUrl
 import org.skepsun.kototoro.local.epub.parseEpubChapterIndex
@@ -458,7 +460,7 @@ class LocalContentParser {
     suspend fun getContentInfo(): Content? {
         uniFile?.let { file ->
             return if (file.isDirectory) {
-                file.findFile(ENTRY_NAME_INDEX)?.openInputStream()?.bufferedReader()?.use { ContentIndex(it.readText()) }
+                file.findFile(ENTRY_NAME_INDEX)?.openInputStreamCompatOrNull()?.bufferedReader()?.use { ContentIndex(it.readText()) }
                     ?.getContentInfo() ?: getUniFileContent(file, withDetails = false, forceRefresh = false).manga
             } else {
                 getUniFileContent(file, withDetails = false, forceRefresh = false).manga
@@ -630,7 +632,7 @@ class LocalContentParser {
         val parsedIndex = file.findFile(ENTRY_NAME_INDEX)
             ?.let { indexFile ->
                 runCatching {
-                    indexFile.openInputStream().bufferedReader().use { ContentIndex(it.readText()) }
+                    indexFile.openInputStreamCompat().bufferedReader().use { ContentIndex(it.readText()) }
                 }.getOrNull()
             }
         val index = parsedIndex?.takeIf { it.getContentInfo() != null }
@@ -877,7 +879,7 @@ class LocalContentParser {
             ?.let { return@runCatchingCancellable it.second.uri.toString() }
         val archive = entries.firstOrNull { (_, child) -> hasZipExtension(child.name.orEmpty()) }?.second
             ?: return@runCatchingCancellable null
-        val entryName = archive.openInputStream().use { input ->
+        val entryName = archive.openInputStreamCompat().use { input ->
             ZipInputStream(input.buffered()).use { zip ->
                 generateSequence { zip.nextEntry }
                     .firstOrNull { !it.isDirectory && it.name.substringAfterLast('/').isImageName() }
@@ -905,7 +907,7 @@ class LocalContentParser {
     private fun UniFile.readComicInfo(): ComicInfo? = runCatchingCancellable {
         listFiles().orEmpty()
             .firstOrNull { it.isFile && it.name.equals(ComicInfo.FILE_NAME, ignoreCase = true) }
-            ?.let { file -> file.openInputStream().use { it.readBytes().decodeToString() } }
+            ?.let { file -> file.openInputStreamCompat().use { it.readBytes().decodeToString() } }
             ?.let(ComicInfo::parse)
             ?: listFiles().orEmpty()
                 .filter { it.isFile && hasZipExtension(it.name.orEmpty()) }
@@ -923,7 +925,7 @@ class LocalContentParser {
                 .firstOrNull { it.name.equals(ComicInfo.FILE_NAME, ignoreCase = true) && fileSystem.isRegularFile(it) }
                 ?.let { fileSystem.read(it) { readUtf8() } }
         }
-        return openInputStream().use { input ->
+        return openInputStreamCompat().use { input ->
             ZipInputStream(input.buffered()).use { zip ->
                 generateSequence { zip.nextEntry }
                     .firstOrNull { it.name.equals(ComicInfo.FILE_NAME, ignoreCase = true) }
@@ -1069,7 +1071,7 @@ class LocalContentParser {
             sourceLength = file.length(),
             sourceModified = file.lastModified(),
             forceRefresh = forceRefresh,
-            openInput = file::openInputStream,
+            openInput = { file.openInputStreamCompat() },
             action = action,
         )
     }

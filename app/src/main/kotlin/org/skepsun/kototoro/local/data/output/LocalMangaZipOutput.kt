@@ -42,7 +42,7 @@ class LocalContentZipOutput(
             runInterruptible(Dispatchers.IO) {
                 val existing = File.createTempFile("existing_", ".cbz", cacheDir)
                 try {
-                    rootFile.openInputStream().use { input -> existing.outputStream().use(input::copyTo) }
+                    rootFile.openInputStreamCompat().use { input -> existing.outputStream().use(input::copyTo) }
                     mergeWith(existing)
                 } finally {
                     existing.delete()
@@ -143,7 +143,7 @@ class LocalContentZipOutput(
         ) {
             val localFile = runInterruptible(Dispatchers.IO) {
                 File.createTempFile("filter_", ".cbz", cacheDir).also { target ->
-                    file.openInputStream().use { input -> target.outputStream().use(input::copyTo) }
+                    file.openInputStreamCompat().use { input -> target.outputStream().use(input::copyTo) }
                 }
             }
             try {
