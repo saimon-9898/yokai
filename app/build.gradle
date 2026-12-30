@@ -63,6 +63,17 @@ android {
 	namespace = 'org.skepsun.kototoro'
 
 	signingConfigs {
+		debug {
+			// Fork CI: point at the stable shared debug keystore (decoded from secrets in the
+			// workflow) so every debug build keeps one signature and in-app updates install
+			// cleanly. Without the property, AGP's default per-machine debug key is used.
+			if (project.hasProperty('DEBUG_STORE_FILE')) {
+				storeFile = file(DEBUG_STORE_FILE)
+				storePassword = project.findProperty('DEBUG_STORE_PASSWORD') ?: 'android'
+				keyAlias = project.findProperty('DEBUG_KEY_ALIAS') ?: 'androiddebugkey'
+				keyPassword = project.findProperty('DEBUG_KEY_PASSWORD') ?: 'android'
+			}
+		}
 		release {
 			// Only configure signing if properties are provided
 			if (project.hasProperty('RELEASE_STORE_FILE')) {

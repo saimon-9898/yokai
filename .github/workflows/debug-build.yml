@@ -91,7 +91,7 @@ jobs:
         free -h
 
     - name: Build Debug APK
-      run: ./gradlew assembleDebug --no-daemon --stacktrace --no-parallel --max-workers=1 -Dorg.gradle.jvmargs=-Xmx3g -Dkotlin.daemon.jvmargs=-Xmx3g $LAN_PAIRING_PROPS -PgitSha=${{ github.sha }}
+      run: ./gradlew assembleDebug --no-daemon --stacktrace --no-parallel --max-workers=1 -Dorg.gradle.jvmargs=-Xmx3g -Dkotlin.daemon.jvmargs=-Xmx3g $LAN_PAIRING_PROPS -PgitSha=${{ github.sha }} -PDEBUG_STORE_FILE="$HOME/.android/debug.keystore"
 
     - name: List APK outputs
       run: find app/build/outputs/apk -name "*.apk" -type f
