@@ -317,7 +317,7 @@ class LocalContentDirOutput(
         }
     }
 
-    private suspend fun flushIndex() = runInterruptible(Dispatchers.IO) {
+    private suspend fun flushIndex(): Unit = runInterruptible(Dispatchers.IO) {
         // Atomic replace (Kotatsu parity): an interrupted direct write used to truncate
         // index.json in place, making the whole title vanish from the library.
         val tmp = File.createTempFile("index_", SUFFIX_TMP, cacheDir)
@@ -327,6 +327,7 @@ class LocalContentDirOutput(
         } finally {
             tmp.delete()
         }
+        Unit
     }
 
     /**

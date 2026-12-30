@@ -41,7 +41,7 @@ class CbzFetcher(
                 val zipUri = uri.buildUpon().fragment(null).build()
                 val file = ResilientContentUriFetcher.resolveLocalFile(options.context, zipUri) ?: throw e
                 options.fileSystem.openZip(file.toOkioPath()).use { fs ->
-                    source.readFrom(fs.source(entryName.toZipEntryPath()).buffer())
+                    fs.source(entryName.toZipEntryPath()).buffer().use { it.readAll(source) }
                 }
             }
             return@runInterruptible SourceFetchResult(
