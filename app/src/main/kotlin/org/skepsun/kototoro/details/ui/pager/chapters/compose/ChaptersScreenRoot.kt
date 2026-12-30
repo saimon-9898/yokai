@@ -119,8 +119,10 @@ fun ChaptersScreenRoot(
 
     val gridScale = (gridSize / 100f)
 
-    val chaptersWithHeaders = remember(chapters) {
-        chapters.withVolumeHeaders(context, showMissingChapters)
+    val chaptersWithHeaders = remember(chapters, pornhwaFilter) {
+        // While a PornhwaDB tag/character filter is active, filtered-out chapters are
+        // intentional, not "missing": suppress gap headers and the missing-count banner.
+        chapters.withVolumeHeaders(context, showMissingChapters && !pornhwaFilter.isActive)
     }
     val missingChapterTotal = remember(chaptersWithHeaders) { chaptersWithHeaders.missingChapterTotal() }
 
