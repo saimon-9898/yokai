@@ -7,6 +7,7 @@ import org.skepsun.kototoro.core.model.LocalVideoSource
 import org.skepsun.kototoro.core.model.looksLikeNovelUrl
 import org.skepsun.kototoro.core.model.looksLikeVideoUrl
 import org.skepsun.kototoro.core.model.isNsfw
+import org.skepsun.kototoro.local.data.output.resolveLocalCoverUrl
 import org.skepsun.kototoro.core.model.resolvedContentTypeForSnapshot
 import org.skepsun.kototoro.parsers.model.ContentRating
 import org.skepsun.kototoro.parsers.model.Content
@@ -70,8 +71,10 @@ fun MangaEntity.toContent(tags: Set<ContentTag>, chapters: List<ChapterEntity>?)
             ?: if (isNsfw) ContentRating.ADULT else null,
         url = this.url,
         publicUrl = this.publicUrl,
-        coverUrl = this.coverUrl,
-        largeCoverUrl = this.largeCoverUrl,
+        // Persisted local covers may be SAF document URIs whose grants were
+        // revoked by a reinstall signature change; load them by file path.
+        coverUrl = this.coverUrl?.resolveLocalCoverUrl(),
+        largeCoverUrl = this.largeCoverUrl?.resolveLocalCoverUrl(),
         authors = this.authors?.split(VALUES_DIVIDER)?.toArraySet().orEmpty(),
         source = resolvedSource,
         tags = tags.mapToSet { it.copy(source = resolvedSource) },
