@@ -102,7 +102,7 @@ class ExtensionsBrowserViewModel @Inject constructor(
                     org.skepsun.kototoro.core.extensions.GlobalExtensionManager.initialize(appContext)
                 }
                 org.skepsun.kototoro.extensions.update.ExtensionEcosystem.CLOUDSTREAM -> {
-                    val target = record.activePath?.let(::java.io.File)
+                    val target = record.activePath?.let { java.io.File(it) }
                     if (target != null) {
                         org.skepsun.kototoro.extensions.update.ExtensionUpdateStorage.copyTo(prevFile, target)
                     }

@@ -5,6 +5,11 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
@@ -144,9 +149,9 @@ fun SourcesSettingsScreen(
             )
         }
         if (page == SourcesSettingsPage.EXTENSIONS) {
-            androidx.compose.foundation.layout.Column(
-                modifier = Modifier.fillMaxWidth().androidx.compose.foundation.verticalScroll(androidx.compose.foundation.rememberScrollState()).androidx.compose.foundation.layout.padding(contentPadding),
-                verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(16.dp),
+            Column(
+                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(contentPadding),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 org.skepsun.kototoro.core.ui.settings.ExtensionSettingsGroup(
                     title = remoteSourcesTitle,
@@ -159,9 +164,9 @@ fun SourcesSettingsScreen(
                     brokenIcon = null,
                     installIcon = painterResource(R.drawable.ic_extension),
                 )
-                androidx.compose.foundation.layout.Column(
+                Column(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     androidx.compose.material3.Text("Live Updates & Rollback", style = MaterialTheme.typography.titleMedium)
                     androidx.compose.material3.OutlinedTextField(
@@ -183,7 +188,7 @@ fun SourcesSettingsScreen(
                     } else {
                         ledgerEntries.forEach { entry ->
                             androidx.compose.material3.ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-                                androidx.compose.foundation.layout.Column(modifier = Modifier.fillMaxWidth().androidx.compose.foundation.layout.padding(12.dp)) {
+                                Column(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
                                     androidx.compose.material3.Text("${entry.packageId} (${entry.ecosystem.name})", style = MaterialTheme.typography.titleSmall)
                                     androidx.compose.material3.Text("Active: ${entry.activeVersion}  State: ${entry.state.name}")
                                     if (entry.lastError != null) {

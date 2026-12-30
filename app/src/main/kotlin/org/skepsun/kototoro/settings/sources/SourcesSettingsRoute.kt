@@ -246,7 +246,7 @@ fun SourcesSettingsRoute(
         onRollbackLiveUpdate = { ecosystem, packageId ->
             val record = installLedger.get(ecosystem, packageId)
             val previousPath = record?.previousPath
-            val prevFile = previousPath?.let(::java.io.File)
+            val prevFile = previousPath?.let { java.io.File(it) }
             if (record != null && prevFile != null && prevFile.isFile) {
                 when (ecosystem) {
                     org.skepsun.kototoro.extensions.update.ExtensionEcosystem.JAR -> {
