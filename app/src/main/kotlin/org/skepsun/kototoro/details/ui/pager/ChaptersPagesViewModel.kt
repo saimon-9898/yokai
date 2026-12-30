@@ -69,6 +69,7 @@ import org.skepsun.kototoro.local.domain.model.LocalContent
 import org.skepsun.kototoro.core.parser.ContentRepository
 import org.skepsun.kototoro.parsers.model.Content
 import org.skepsun.kototoro.core.model.getContentType
+import org.skepsun.kototoro.core.model.isPornhwaMetadataEligible
 import org.skepsun.kototoro.parsers.model.ContentType
 
 import org.skepsun.kototoro.parsers.model.ContentState
@@ -495,6 +496,15 @@ abstract class ChaptersPagesViewModel(
     }
 
     /**
+     * Whether PornhwaDB metadata should be auto-fetched for this source.
+     * Default checks the source as-is; subclasses override to resolve
+     * name-reconstructed snapshot sources (which lose the NSFW flag) first.
+     */
+    protected open fun isPornhwaFetchEligible(
+        source: org.skepsun.kototoro.parsers.model.ContentSource,
+    ): Boolean = source.isPornhwaMetadataEligible()
+
+    /**
      * Expand EPUB chapters by loading mappings from database.
      * This is a hook that can be overridden by subclasses to provide EPUB expansion.
      * Default implementation returns chapters as-is.
@@ -530,7 +540,7 @@ abstract class ChaptersPagesViewModel(
             mangaDetails.collect { details ->
                 val content = details?.toContent() ?: return@collect
                 if (content.isLocal || content.chapters.isNullOrEmpty()) return@collect
-                if (content.source.getContentType() != ContentType.HENTAI_MANGA) return@collect
+                if (!isPornhwaFetchEligible(content.source)) return@collect
                 val title = content.title.trim()
                 if (title.length < 2 || PornhwaDbCache.get(title) != null) return@collect
                 if (lastPornhwaFetchTitle == title) return@collect
@@ -541,12 +551,13 @@ abstract class ChaptersPagesViewModel(
                         .replace(Regex("""[^a-z0-9\s-]"""), "")
                         .trim()
                         .replace(Regex("""\s+"""), "-")
-                    withContext(Dispatchers.IO) {
+                    val fetched = withContext(Dispatchers.IO) {
                         runCatching {
                             PornhwaDbMetadataService(okhttp3.OkHttpClient.Builder().build())
                                 .fetchBySlug(slug, readerSlug = slug)
                         }.getOrNull()
                     }
+                    fetched?.let { PornhwaDbCache.put(it, aliasTitle = title) }
                 } finally {
                     _pornhwaMetaLoading.value = false
                 }

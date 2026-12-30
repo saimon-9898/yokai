@@ -66,6 +66,7 @@ import org.skepsun.kototoro.core.model.getContentType
 import org.skepsun.kototoro.core.model.resolvedContentTypeForSnapshot
 import org.skepsun.kototoro.core.model.isLocal
 import org.skepsun.kototoro.core.model.isNsfw
+import org.skepsun.kototoro.core.model.isPornhwaMetadataEligible
 import org.skepsun.kototoro.core.model.getPreferredBranch
 import org.skepsun.kototoro.core.db.entity.toContent
 import org.skepsun.kototoro.core.jsonsource.SourceType
@@ -4164,6 +4165,11 @@ class DetailsViewModel @Inject constructor(
      * still uses the file://path#chapter/N format. Once all data is migrated,
      * this method can be removed entirely.
      */
+    override fun isPornhwaFetchEligible(
+        source: org.skepsun.kototoro.parsers.model.ContentSource,
+    ): Boolean = source.isPornhwaMetadataEligible() ||
+        source.resolveDetailsSource().isPornhwaMetadataEligible()
+
     override suspend fun expandEpubChaptersIfNeeded(chapters: List<org.skepsun.kototoro.details.ui.model.ChapterListItem>): List<org.skepsun.kototoro.details.ui.model.ChapterListItem> {
         android.util.Log.d("DetailsViewModel", "expandEpubChaptersIfNeeded: NEW ARCHITECTURE - returning chapters as-is (${chapters.size} chapters)")
         val manga = mangaDetails.value?.toContent() ?: return chapters

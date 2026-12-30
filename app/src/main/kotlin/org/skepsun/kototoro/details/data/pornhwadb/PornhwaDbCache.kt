@@ -20,9 +20,15 @@ object PornhwaDbCache {
     private val _version = MutableStateFlow(0)
     val version: StateFlow<Int> = _version.asStateFlow()
 
-    fun put(metadata: PornhwaDbMetadata) {
+    fun put(metadata: PornhwaDbMetadata, aliasTitle: String? = null) {
         synchronized(lock) {
             byTitle[normalize(metadata.title)] = metadata
+            // Callers know the media source's own title, which may differ from
+            // the canonical PornhwaDB title (alt titles, source-side suffixes).
+            // Alias it so chapter-list/reader lookups by content title still hit.
+            if (!aliasTitle.isNullOrBlank()) {
+                byTitle[normalize(aliasTitle)] = metadata
+            }
         }
         _version.value = _version.value + 1
     }

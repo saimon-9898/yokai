@@ -155,6 +155,7 @@ import org.skepsun.kototoro.parsers.model.ContentSource
 import org.skepsun.kototoro.parsers.model.ContentTag
 import org.skepsun.kototoro.parsers.model.ContentType
 import org.skepsun.kototoro.core.model.getContentType
+import org.skepsun.kototoro.core.model.isPornhwaMetadataEligible
 import org.skepsun.kototoro.space.domain.SpaceId
 import org.skepsun.kototoro.space.ui.SpaceSwitcherIcon
 import org.skepsun.kototoro.reader.ui.PageSaveHelper
@@ -422,7 +423,10 @@ internal fun DetailsScrollableContent(
                 onActionClick(DetailsAction.ManageTrackingBinding(match.service, match.remoteId, match.title, match.url))
             },
         )
-        if (content?.source?.getContentType() == org.skepsun.kototoro.parsers.model.ContentType.HENTAI_MANGA) {
+        if (resolvedContentType == org.skepsun.kototoro.parsers.model.ContentType.HENTAI_MANGA ||
+            resolvedContentType == org.skepsun.kototoro.parsers.model.ContentType.MANHWA ||
+            content?.source?.isPornhwaMetadataEligible() == true
+        ) {
             PornhwaDbPanel(
                 title = content?.title.orEmpty(),
                 slugHint = Regex("""pornhwadb\.com/pornhwa/(?:\d+/)?([^/?#]+)""", RegexOption.IGNORE_CASE)

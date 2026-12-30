@@ -42,6 +42,7 @@ import org.skepsun.kototoro.details.data.pornhwadb.PornhwaDbChapterScene
 import org.skepsun.kototoro.details.data.pornhwadb.PornhwaDbCharacter
 import org.skepsun.kototoro.details.data.pornhwadb.PornhwaDbMetadata
 import org.skepsun.kototoro.details.data.pornhwadb.PornhwaChapterSelection
+import org.skepsun.kototoro.details.data.pornhwadb.PornhwaDbCache
 import org.skepsun.kototoro.details.data.pornhwadb.PornhwaDbMetadataService
 import org.skepsun.kototoro.details.data.pornhwadb.isBogusCharacterName
 import okhttp3.OkHttpClient
@@ -74,7 +75,12 @@ fun PornhwaDbPanel(
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 PornhwaDbMetadataService(client).fetchBySlug(slug, readerSlug = slug)
             }
+        }.onFailure { e ->
+            android.util.Log.w("PornhwaDbPanel", "PornhwaDB fetch failed for '$title' (slug=$slug)", e)
         }.getOrNull()
+        // Alias the canonical PornhwaDB title to this source's title so the
+        // chapter list/reader lookups by content title hit the same entry.
+        meta?.let { fetched -> PornhwaDbCache.put(fetched, aliasTitle = title) }
         loading = false
     }
 

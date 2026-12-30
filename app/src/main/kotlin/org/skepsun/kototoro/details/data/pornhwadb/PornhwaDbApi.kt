@@ -16,6 +16,28 @@ class PornhwaDbApi(
     fun getPornhwa(slug: String, readerSeriesId: String? = null, readerSlug: String? = null): PornhwaDbMetadata? =
         getPornhwaByPath("pornhwa/$slug", readerSeriesId, readerSlug)
 
+    /**
+     * Title search (`GET /pornhwa?search=...`). A slug derived from a media
+     * source's title often differs from the PornhwaDB slug (alt titles,
+     * "(Official)" suffixes, punctuation), so direct slug fetches 404;
+     * resolving through search first makes metadata work for those titles.
+     */
+    fun searchByTitle(query: String): List<PornhwaDbSearchHit> {
+        val encoded = java.net.URLEncoder.encode(query, Charsets.UTF_8.name())
+        val url = "$baseUrl/pornhwa?search=$encoded"
+        val req = Request.Builder()
+            .url(url)
+            .header("X-API-Key", apiKey)
+            .header("Accept", "application/json")
+            .build()
+        client.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return emptyList()
+            val body = resp.body?.string().orEmpty()
+            if (body.isBlank()) return emptyList()
+            return parsePornhwaSearchHits(body)
+        }
+    }
+
     private fun getPornhwaByPath(path: String, readerSeriesId: String?, readerSlug: String?): PornhwaDbMetadata? {
         val url = "$baseUrl/$path?includes[]=chapters&includes[]=characters"
         val req = Request.Builder()
@@ -145,3 +167,43 @@ class PornhwaDbApi(
     private fun JSONArray.toStringList(): List<String> =
         (0 until length()).mapNotNull { i -> optString(i).trim().takeIf { it.isNotBlank() } }
 }
+
+/** One row of the PornhwaDB title-search result list. */
+data class PornhwaDbSearchHit(
+    val id: Int,
+    val slug: String,
+    val title: String,
+)
+
+internal fun parsePornhwaSearchHits(body: String): List<PornhwaDbSearchHit> = runCatching {
+    val root = JSONObject(body)
+    val arr = root.optJSONArray("data") ?: return emptyList()
+    (0 until arr.length()).mapNotNull { i ->
+        val o = arr.optJSONObject(i) ?: return@mapNotNull null
+        val slug = o.optString("slug").trim()
+        if (slug.isBlank()) return@mapNotNull null
+        PornhwaDbSearchHit(
+            id = o.optInt("id"),
+            slug = slug,
+            title = o.optString("title").trim().ifBlank { slug },
+        )
+    }
+}.getOrDefault(emptyList())
+
+/**
+ * Best match for a derived slug among search hits: exact slug first, then
+ * exact normalized title, then the top hit (search ranking is server-side).
+ */
+internal fun pickPornhwaSearchHit(
+    candidates: List<PornhwaDbSearchHit>,
+    slug: String,
+): PornhwaDbSearchHit? {
+    if (candidates.isEmpty()) return null
+    candidates.firstOrNull { it.slug.equals(slug, ignoreCase = true) }?.let { return it }
+    val wantedTitle = normalizePornhwaTitle(slug.replace('-', ' '))
+    return candidates.firstOrNull { normalizePornhwaTitle(it.title) == wantedTitle }
+        ?: candidates.firstOrNull()
+}
+
+private fun normalizePornhwaTitle(title: String): String =
+    title.lowercase().replace(Regex("""[^a-z0-9]+"""), " ").trim().replace(Regex("""\s+"""), " ")

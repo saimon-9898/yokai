@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.runInterruptible
 import org.skepsun.kototoro.core.model.getContentType
+import org.skepsun.kototoro.core.model.isPornhwaMetadataEligible
 import org.skepsun.kototoro.core.model.isManga
 import org.skepsun.kototoro.core.model.isLocal
 import org.skepsun.kototoro.core.nav.ContentIntent
@@ -529,34 +530,44 @@ class DetailsLoadUseCase @Inject constructor(
      */
     private suspend fun enrichHentaiMetadataIfNeeded(manga: Content): Content {
         if (manga.isLocal) return manga
-        val type = manga.source.getContentType()
-        if (type != org.skepsun.kototoro.parsers.model.ContentType.HENTAI_MANGA) return manga
         if (manga.source.name.contains("pornhwadb", ignoreCase = true)) return manga
 
-        val pornhwaSource = runCatchingCancellable {
-            val enabled = contentSourcesRepository.getEnabledSources()
-            enabled.firstOrNull { source ->
-                source.name.contains("pornhwadb", ignoreCase = true) || source.name.contains("pornhwa", ignoreCase = true)
-            }
-        }.getOrNull()
+        val enabledSources = runCatchingCancellable {
+            contentSourcesRepository.getEnabledSources()
+        }.getOrNull().orEmpty()
+        // Cache/DB snapshots reconstruct the source by name, which loses the
+        // NSFW flag (anonymous MIHON sources report MANGA); resolve the real
+        // source by name before deciding PornhwaDB eligibility.
+        val resolvedSource = enabledSources.firstOrNull {
+            it.name.equals(manga.source.name, ignoreCase = true)
+        }
+        if (!manga.source.isPornhwaMetadataEligible() && resolvedSource?.isPornhwaMetadataEligible() != true) {
+            return manga
+        }
+
+        val pornhwaSource = enabledSources.firstOrNull { source ->
+            source.name.contains("pornhwadb", ignoreCase = true) || source.name.contains("pornhwa", ignoreCase = true)
+        }
         if (pornhwaSource == null) {
             return enrichFromBuiltInPornhwaDb(manga)
         }
 
-        val metaRepo = runCatchingCancellable { mangaRepositoryFactory.create(pornhwaSource) }.getOrNull() ?: return manga
+        val metaRepo = runCatchingCancellable { mangaRepositoryFactory.create(pornhwaSource) }.getOrNull()
+            ?: return enrichFromBuiltInPornhwaDb(manga)
         val query = manga.title.trim().takeIf { it.length >= 2 } ?: return manga
         val candidates = runCatchingCancellable {
             val sort = runCatchingCancellable { metaRepo.sortOrders.firstOrNull() }.getOrNull()
             metaRepo.getList(0, sort, ContentListFilter(query = query))
         }.getOrNull().orEmpty()
-        if (candidates.isEmpty()) return manga
+        if (candidates.isEmpty()) return enrichFromBuiltInPornhwaDb(manga)
 
         val normalized = normalizeSeriesTitle(query)
         val match = candidates.firstOrNull { normalizeSeriesTitle(it.title) == normalized }
             ?: candidates.firstOrNull { normalizeSeriesTitle(it.title).contains(normalized) || normalized.contains(normalizeSeriesTitle(it.title)) }
-            ?: return manga
+            ?: return enrichFromBuiltInPornhwaDb(manga)
 
-        val metaDetails = runCatchingCancellable { metaRepo.getDetails(match) }.getOrNull() ?: return manga
+        val metaDetails = runCatchingCancellable { metaRepo.getDetails(match) }.getOrNull()
+            ?: return enrichFromBuiltInPornhwaDb(manga)
 
         val mergedTags = (metaDetails.tags + manga.tags).distinctBy { it.key.lowercase() }.toSet()
         val mergedAuthors = (metaDetails.authors + manga.authors).filter { it.isNotBlank() }.toSet()
@@ -623,7 +634,7 @@ class DetailsLoadUseCase @Inject constructor(
 
         // Scene tags/characters are attached to chapter rows from PornhwaDbCache by the
         // chapter-list pipeline; keep the media source's own chapter titles/scanlators intact.
-        org.skepsun.kototoro.details.data.pornhwadb.PornhwaDbCache.put(meta)
+        org.skepsun.kototoro.details.data.pornhwadb.PornhwaDbCache.put(meta, aliasTitle = manga.title)
         val mergedChapters = manga.chapters
 
         val mergedDescription = buildString {

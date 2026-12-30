@@ -12,9 +12,24 @@ class PornhwaDbMetadataService(
     fun fetchBySlug(slug: String, readerSeriesId: String? = null, readerSlug: String? = null): PornhwaDbMetadata? {
         // Prefer API when key is available.
         if (apiKey.isNotBlank()) {
+            val api = PornhwaDbApi(client, apiKey)
             runCatching {
-                PornhwaDbApi(client, apiKey).getPornhwa(slug, readerSeriesId, readerSlug)
+                api.getPornhwa(slug, readerSeriesId, readerSlug)
             }.getOrNull()?.let { return cache(sanitize(it)) }
+            // The derived slug may not be the PornhwaDB slug (alt titles,
+            // "(Official)" suffixes, punctuation): resolve via title search
+            // and fetch the best match by id before falling back to SSR.
+            val query = slug.replace('-', ' ').trim()
+            if (query.length >= 2) {
+                runCatching {
+                    val hit = pickPornhwaSearchHit(api.searchByTitle(query), slug) ?: return@runCatching null
+                    if (hit.id > 0) {
+                        api.getPornhwa(hit.id, readerSeriesId, readerSlug)
+                    } else {
+                        api.getPornhwa(hit.slug, readerSeriesId, readerSlug)
+                    }
+                }.getOrNull()?.let { return cache(sanitize(it)) }
+            }
         }
         // SSR fallback (public page). Slug-only URLs 403 on the live site; the
         // canonical form needs the numeric id, discovered below when unknown.

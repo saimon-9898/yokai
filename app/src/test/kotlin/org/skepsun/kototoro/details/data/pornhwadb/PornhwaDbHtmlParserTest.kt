@@ -116,4 +116,22 @@ class PornhwaDbHtmlParserTest {
         assertEquals(listOf("Blowjob", "Frottage"), meta.metaFor(5f)?.tags)
         assertEquals(null, meta.metaFor(9f))
     }
+
+    @Test
+    fun `cache alias title resolves canonical metadata by source title`() {
+        PornhwaDbCache.clear()
+        val meta = PornhwaDbMetadata(
+            title = "Secret Class",
+            url = "https://pornhwadb.com/pornhwa/191/secret-class",
+            chapters = listOf(
+                PornhwaDbChapterScene(name = "Chapter 3", chapterNumber = 3f, tags = listOf("Blowjob")),
+            ),
+        )
+        PornhwaDbCache.put(meta, aliasTitle = "Secret Class [Ongoing]")
+
+        assertEquals(meta, PornhwaDbCache.get("Secret Class"))
+        assertEquals(meta, PornhwaDbCache.get("secret class ongoing"))
+        assertEquals(listOf("Blowjob"), PornhwaDbCache.metaFor("Secret Class [Ongoing]", 3f)?.tags)
+        PornhwaDbCache.clear()
+    }
 }

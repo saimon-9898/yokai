@@ -116,6 +116,22 @@ fun ContentSource.isNsfw(): Boolean {
 }
 
 /**
+ * True when this source's content should be enriched with PornhwaDB metadata:
+ * declared HENTAI_MANGA/MANHWA sources, plus MANGA sources explicitly flagged
+ * NSFW (source declaration or [SourceNsfwOverrides] via [isNsfw]).
+ *
+ * Caveat: a source reconstructed from a stored name (anonymous snapshot) always
+ * reports MANGA and loses the NSFW flag, so callers that can resolve the source
+ * by name (enabled sources / resolution pipeline) should check the resolved
+ * source rather than a possibly-anonymous snapshot.
+ */
+fun ContentSource.isPornhwaMetadataEligible(): Boolean = when (getContentType()) {
+    ContentType.HENTAI_MANGA, ContentType.MANHWA -> true
+    ContentType.MANGA -> isNsfw()
+    else -> false
+}
+
+/**
  * Maps a content type to its NSFW/SFW counterpart according to the given NSFW flag.
  * Types without an adult counterpart are returned unchanged.
  */
