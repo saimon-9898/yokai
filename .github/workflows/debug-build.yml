@@ -2,6 +2,11 @@ name: Debug Build (arm64-v8a)
 
 on:
   workflow_dispatch:
+  # Live-update channel: pushing to dynamic builds + publishes the debug-*
+  # prerelease that installed apps poll, with no manual dispatch needed.
+  push:
+    branches:
+      - dynamic
 
 jobs:
   build:
