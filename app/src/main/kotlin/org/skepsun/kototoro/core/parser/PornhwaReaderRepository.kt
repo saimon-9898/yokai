@@ -129,6 +129,8 @@ class PornhwaReaderRepository(
 
     override suspend fun getFilterOptions(): ContentListFilterOptions = ContentListFilterOptions()
 
+    override suspend fun getRelated(seed: Content): List<Content> = emptyList()
+
     private fun parseBrowse(doc: String): List<Content> {
         val cardRe = Regex(
             """<li[^>]*data-pornhwa-id="(\d+)"[^>]*>.*?<a href="(/series/(\d+)/([^"]+))"[^>]*>(.*?)</a>.*?</li>""",

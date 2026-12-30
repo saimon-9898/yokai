@@ -86,7 +86,7 @@ fun PornhwaDbPanel(
         val uriHandler = LocalUriHandler.current
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("PornhwaDB", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-            m.pornhwaDbUrl?.let { url ->
+            m.url?.let { url ->
                 TextButton(onClick = { runCatching { uriHandler.openUri(url) } }) { Text("PornhwaDB") }
             }
         }
