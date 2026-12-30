@@ -107,7 +107,10 @@ private suspend fun updateIndex(rootKeys: Set<String>) {
     }
     db.withTransaction {
         for (row in dao.findAllPaths()) {
-            if (row.mangaId !in indexed && !localPathExists(row.path)) {
+            // Prune only when the location is positively gone. A null existence result means
+            // "unknown" (revoked SAF grant / provider error / unsupported scheme) and must keep
+            // the row, otherwise a transient permission loss wipes the library index.
+            if (row.mangaId !in indexed && localPathExists(row.path) == false) {
                 dao.delete(row.mangaId)
             }
         }
@@ -119,19 +122,28 @@ private suspend fun updateIndex(rootKeys: Set<String>) {
     }
 }
 
-/** Whether an indexed storage location is still there, so a failed scan never prunes live titles. */
-private fun localPathExists(path: String): Boolean {
+/**
+ * Whether an indexed storage location is still there.
+ *
+ * Returns `null` when existence cannot be determined (a revoked SAF grant throws
+ * SecurityException, the provider is unavailable, or the URI scheme is unsupported); callers
+ * must treat `null` as "keep". `false` is returned only for a definitive file/provider
+ * "not found", so destructive pruning never acts on an uncertain result.
+ */
+private fun localPathExists(path: String): Boolean? {
     val uri = path.toUriOrNull() ?: return File(path).exists()
     return when (uri.scheme) {
         null, "file" -> File(uri.path ?: path).exists()
-        "content" -> runCatching {
+        "content" -> try {
             com.hippo.unifile.UniFile.fromUri(
                 com.github.tvbox.osc.base.App.getInstance(),
                 uri,
-            )?.exists() == true
-        }.getOrDefault(false)
+            )?.exists()
+        } catch (e: Exception) {
+            null
+        }
 
-        else -> false
+        else -> null
     }
 }
 
