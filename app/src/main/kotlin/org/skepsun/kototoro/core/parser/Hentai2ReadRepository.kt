@@ -72,7 +72,7 @@ class Hentai2ReadRepository(
             SortOrder.NEWEST -> "/browse/newest"
             SortOrder.POPULARITY -> "/browse/most-viewed"
             SortOrder.ALPHABETICAL -> "/browse/alphabetical"
-            else -> "/browse"
+            else -> "/browse/doujinshi"
         }
         val doc = fetch(BASE_URL + path)
         return parseCards(doc)
@@ -157,40 +157,40 @@ class Hentai2ReadRepository(
     override suspend fun getRelated(seed: Content): List<Content> = emptyList()
 
     private fun parseCards(doc: String): List<Content> {
-        val items = ArrayList<Content>()
-        val seen = HashSet<Long>()
-        val articleRe = Regex("""(?s)<article[^>]*data-book="(\d+)"[^>]*>(.*?)</article>""")
-        for (m in articleRe.findAll(doc)) {
-            val id = m.groupValues[1].toLongOrNull() ?: continue
-            if (!seen.add(id)) continue
-            val block = m.groupValues[2]
-            val href = Regex("""<a[^>]+href="(/doujinshi/[^"]+)" """.trim())
-                .find(block)?.groupValues?.get(1)
-                ?: Regex("""<a[^>]+href="(/doujinshi/[^"]+)"""").find(block)?.groupValues?.get(1)
-                ?: continue
-            val img = Regex("""<img[^>]+src="([^"]+)"[^>]*alt="([^"]*)"""").find(block)
+        // Cards mix /doujinshi/, /imageset/ and /video/ links; keep doujinshi (manga) only.
+        // The cover <img> follows the anchor, so associate each href with the next image.
+        val best = LinkedHashMap<Long, Content>()
+        val hrefRe = Regex("""href="(/doujinshi/(\d+)-[^"]+)"""")
+        for (m in hrefRe.findAll(doc)) {
+            val href = m.groupValues[1]
+            val id = m.groupValues[2].toLongOrNull() ?: continue
+            val window = doc.substring(m.range.first, minOf(doc.length, m.range.first + 2500))
+            val img = Regex("""<img[^>]+src="([^"]+)"[^>]*alt="([^"]*)"""").find(window)
             val title = img?.groupValues?.get(2)?.unescapeHtml()?.trim()?.takeIf { it.isNotBlank() }
                 ?: href.substringAfterLast('/').substringAfter('-').replace('-', ' ')
             val cover = img?.groupValues?.get(1)?.unescapeHtml()
-            items += Content(
-                id = sourceStableId(id),
-                title = title,
-                altTitles = emptySet(),
-                url = href,
-                publicUrl = BASE_URL + href,
-                rating = RATING_UNKNOWN,
-                contentRating = null,
-                coverUrl = cover,
-                tags = emptySet(),
-                state = null,
-                authors = emptySet(),
-                largeCoverUrl = cover,
-                description = null,
-                chapters = null,
-                source = source,
-            )
+            val existing = best[id]
+            if (existing == null || (existing.coverUrl.isNullOrBlank() && cover != null)) {
+                best[id] = Content(
+                    id = sourceStableId(id),
+                    title = title,
+                    altTitles = emptySet(),
+                    url = href,
+                    publicUrl = BASE_URL + href,
+                    rating = RATING_UNKNOWN,
+                    contentRating = null,
+                    coverUrl = cover,
+                    tags = emptySet(),
+                    state = null,
+                    authors = emptySet(),
+                    largeCoverUrl = cover,
+                    description = null,
+                    chapters = null,
+                    source = source,
+                )
+            }
         }
-        return items
+        return best.values.toList()
     }
 
     private fun parseChapters(doc: String, manga: Content): List<ContentChapter> {

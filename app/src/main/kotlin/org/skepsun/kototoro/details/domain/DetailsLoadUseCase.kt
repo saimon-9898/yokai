@@ -31,6 +31,7 @@ import org.skepsun.kototoro.core.ui.model.ContentOverride
 import org.skepsun.kototoro.core.util.ext.sanitize
 import org.skepsun.kototoro.core.util.ext.takeIfUsableImageUri
 import org.skepsun.kototoro.details.data.ContentDetails
+import org.skepsun.kototoro.details.data.pornhwadb.isBogusCharacterName
 import org.skepsun.kototoro.explore.domain.RecoverContentUseCase
 import org.skepsun.kototoro.local.data.LocalMangaRepository
 import org.skepsun.kototoro.local.domain.model.LocalContent
@@ -651,7 +652,7 @@ class DetailsLoadUseCase @Inject constructor(
         }
         if (characters.isNotEmpty()) {
             if (isNotEmpty()) append('\n')
-            append("Characters: ").append(characters.filter { !org.skepsun.kototoro.details.data.pornhwadb.isBogusCharacterName(it.name) }.take(12).joinToString { it.name })
+            append("Characters: ").append(characters.filter { !it.name.isBogusCharacterName() }.take(12).joinToString { it.name })
         }
         if (chapters.isNotEmpty()) {
             if (isNotEmpty()) append('\n')

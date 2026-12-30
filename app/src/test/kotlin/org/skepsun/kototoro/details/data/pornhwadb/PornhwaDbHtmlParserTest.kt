@@ -95,4 +95,25 @@ class PornhwaDbHtmlParserTest {
         assertEquals(listOf("Creampie"), PornhwaDbCache.metaFor("Secret Class", 321f)?.tags)
         PornhwaDbCache.clear()
     }
+
+    @Test
+    fun `parses embedded JSON scenes with chapter ranges from SSR`() {
+        val html = """
+            <html><head><meta property="og:title" content="Secret Class" /></head><body>
+              <h1>Secret Class</h1>
+              <script>self.__next_f.push([1,"{\"chapters\":[{\"id\":49572,\"chapterStart\":4,\"chapterEnd\":6,\"description\":\"NP, Blowjob\",\"pageStart\":null,\"pageEnd\":null,\"tags\":[\"Blowjob\",\"Frottage\"],\"characters\":[{\"id\":6499,\"name\":\"Jong Eun-Ae\",\"image\":\"https://images.pornhwadb.com/characters/Secret_Class/Jong_Eun-Ae.jpg\"}]}]}"])</script>
+            </body></html>
+        """.trimIndent()
+
+        val meta = PornhwaDbHtmlParser.parseMetadata(html, "https://pornhwadb.com/pornhwa/191/secret-class")
+        requireNotNull(meta)
+        val scene = meta.chapters.firstOrNull { it.chapterNumber == 4f }
+        requireNotNull(scene)
+        assertEquals(6f, scene.chapterEnd)
+        assertEquals(listOf("Blowjob", "Frottage"), scene.tags)
+        assertEquals(listOf("Jong Eun-Ae"), scene.characters.map { it.name })
+        // Chapter 5 falls inside the grouped scene range 4..6.
+        assertEquals(listOf("Blowjob", "Frottage"), meta.metaFor(5f)?.tags)
+        assertEquals(null, meta.metaFor(9f))
+    }
 }

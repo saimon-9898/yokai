@@ -74,6 +74,11 @@ class PornhwaDbApi(
                         sceneTags.any { it.equals("standard", true) } || sceneName.contains("standard", true) -> "Standard"
                     else -> null
                 }
+                val chapterEnd = if (o.has("chapterEnd") && !o.isNull("chapterEnd")) {
+                    o.optDouble("chapterEnd").toFloat().takeIf { !it.isNaN() }
+                } else {
+                    null
+                }
                 val rSlug = readerSlug ?: slug
                 PornhwaDbChapterScene(
                     name = sceneName,
@@ -88,6 +93,7 @@ class PornhwaDbApi(
                     },
                     chapterNumber = chapterNum,
                     type = type,
+                    chapterEnd = chapterEnd,
                     tags = sceneTags,
                     characters = sceneChars,
                 )

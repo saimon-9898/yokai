@@ -124,6 +124,41 @@ object PornhwaDbHtmlParser {
             }
         }
 
+        // Embedded JSON scenes (PornhwaDB SSR includes the full payload):
+        // {"chapterStart":3,"chapterEnd":null,"description":"...","tags":[...],"characters":[{name,image}]}
+        val jsonish = html.replace('\\"', "\"").replace("\\/", "/")
+        val sceneRe = Regex(
+            "\"chapterStart\":(\d+(?:\.\d+)?)(?:,\"chapterEnd\":(\d+(?:\.\d+)?|null))?,\"description\":\"((?:[^\"\\]|\\.)*)\",\"pageStart\":[^,]*,\"pageEnd\":[^,]*,\"tags\":\[([^\]]*)\],\"characters\":\[([^\]]*)\]",
+        )
+        for (m in sceneRe.findAll(jsonish)) {
+            val start = m.groupValues[1].toFloatOrNull() ?: continue
+            val end = m.groupValues[2].toFloatOrNull()
+            val tags = Regex("\"([^\"]+)\"").findAll(m.groupValues[4]).map { it.groupValues[1].cleanText() }
+                .filter { it.isNotBlank() }.toList()
+            val charsInner = m.groupValues[5]
+            val chars = Regex("\"name\":\"([^\"]+)\"(?:(?!\"name\").)*?\"image\":\"([^\"]*)\"", RegexOption.DOT_MATCHES_ALL)
+                .findAll(charsInner)
+                .map { mm ->
+                    PornhwaDbCharacter(
+                        name = mm.groupValues[1].cleanText(),
+                        imageUrl = mm.groupValues[2].takeIf { it.isNotBlank() },
+                    )
+                }
+                .filter { !it.name.isBogusCharacterName() }
+                .toList()
+            put(
+                PornhwaDbChapterScene(
+                    name = m.groupValues[3].cleanText().ifBlank { "Chapter $start" },
+                    url = null,
+                    chapterNumber = start,
+                    type = null,
+                    chapterEnd = end,
+                    tags = tags,
+                    characters = chars,
+                ),
+            )
+        }
+
         // Scene timeline: title="Ch. 3: Blowjob, Cumshot, Facial, Handjob"
         val timelineRe = Regex(
             """(?i)<a[^>]+href="([^"]+)\"[^>]*\btitle="Ch\.?\s*(\d+(?:\.\d+)?)\s*:\s*([^"]*)\"[^>]*>""",

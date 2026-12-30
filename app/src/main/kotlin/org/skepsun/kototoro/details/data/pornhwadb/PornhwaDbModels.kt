@@ -11,6 +11,8 @@ data class PornhwaDbChapterScene(
     val url: String? = null,
     val chapterNumber: Float? = null,
     val type: String? = null, // Standard / Uncensored
+    /** Last chapter of a grouped scene range (API chapterEnd); null = single chapter. */
+    val chapterEnd: Float? = null,
     val tags: List<String> = emptyList(),
     val characters: List<PornhwaDbCharacter> = emptyList(),
 )
@@ -51,11 +53,17 @@ fun PornhwaDbChapterScene.toMeta(): PornhwaChapterMeta = PornhwaChapterMeta(
 
 fun PornhwaDbMetadata.metaFor(chapterNumber: Float?): PornhwaChapterMeta? {
     val num = chapterNumber ?: return null
-    val exact = chapters.firstOrNull { it.chapterNumber != null && kotlin.math.abs(it.chapterNumber - num) < 0.001f }
-    val scene = exact ?: chapters.firstOrNull {
+    // Grouped scenes span chapterStart..chapterEnd (e.g. one scene covering chapters 4-6).
+    val inRange = chapters.firstOrNull { scene ->
+        val start = scene.chapterNumber ?: return@firstOrNull false
+        val end = scene.chapterEnd ?: start
+        num >= start - 0.001f && num <= end + 0.001f
+    }
+    if (inRange != null) return inRange.toMeta()
+    val near = chapters.firstOrNull {
         it.chapterNumber != null && kotlin.math.abs(it.chapterNumber - num) < 0.01f
     } ?: return null
-    return scene.toMeta()
+    return near.toMeta()
 }
 
 /** A name that is a heading/link label, not a real character (e.g. the "Characters" nav link). */
