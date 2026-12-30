@@ -74,6 +74,7 @@ fun ContentSource(name: String?, fallbackContentType: ContentType?): ContentSour
     when (name ?: return UnknownContentSource) {
     UnknownContentSource.name -> return UnknownContentSource
     LocalMangaSource.name -> return LocalMangaSource
+    PornhwaReaderSource.name -> return PornhwaReaderSource
     LocalNovelSource.name -> return LocalNovelSource
     LocalVideoSource.name -> return LocalVideoSource
     TestContentSource.name -> return TestContentSource

@@ -67,6 +67,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import org.skepsun.kototoro.parsers.network.CloudFlareHelper
 import org.skepsun.kototoro.core.model.LocalMangaSource
+import org.skepsun.kototoro.core.model.PornhwaReaderSource
 import org.skepsun.kototoro.core.model.LocalNovelSource
 import org.skepsun.kototoro.core.model.LocalVideoSource
 import org.skepsun.kototoro.space.data.ContentTypeBackfill
@@ -213,7 +214,7 @@ class ContentSourcesRepository @Inject constructor(
         }
         val sources = canonicalizeSourcesByName(filteredCandidates)
         contentTypeBackfill.backfillAll(
-            resolvedSources = sources + listOf(LocalMangaSource, LocalNovelSource, LocalVideoSource),
+            resolvedSources = sources + listOf(LocalMangaSource, LocalNovelSource, LocalVideoSource, PornhwaReaderSource),
         )
         return sources
     }
@@ -228,6 +229,7 @@ class ContentSourcesRepository @Inject constructor(
             addAll(getEnabledAniyomiSources())
             addAll(getEnabledIReaderSources())
             addAll(getEnabledTsundokuNovelSources())
+            add(PornhwaReaderSource)
         })
     }
 
@@ -1677,7 +1679,8 @@ class ContentSourcesRepository @Inject constructor(
         return when (source) {
             LocalMangaSource,
             LocalNovelSource,
-            LocalVideoSource -> true
+            LocalVideoSource,
+            PornhwaReaderSource -> true
             is ExternalContentSource -> source.isAvailable(context)
             else -> sourceName.toContentSourceOrNull(allowFallback = false) != null
         }
