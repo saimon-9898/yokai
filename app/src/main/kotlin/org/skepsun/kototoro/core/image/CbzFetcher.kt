@@ -10,6 +10,7 @@ import coil3.fetch.SourceFetchResult
 import coil3.request.Options
 import coil3.toAndroidUri
 import kotlinx.coroutines.runInterruptible
+import okio.Path.Companion.toOkioPath
 import okio.Path.Companion.toPath
 import okio.Buffer
 import okio.FileSystem
@@ -31,7 +32,17 @@ class CbzFetcher(
         val entryName = requireNotNull(uri.fragment)
         if (uri.isContentZipUri()) {
             val source = Buffer()
-            ContentZipArchive.withEntry(contentResolver, uri) { input -> source.readFrom(input) }
+            try {
+                ContentZipArchive.withEntry(contentResolver, uri) { input -> source.readFrom(input) }
+            } catch (e: Exception) {
+                // SAF grant revoked by reinstall signature change: read the
+                // archive by direct file path instead of the document URI.
+                val zipUri = uri.buildUpon().fragment(null).build()
+                val file = ResilientContentUriFetcher.resolveLocalFile(options.context, zipUri) ?: throw e
+                options.fileSystem.openZip(file.toOkioPath()).use { fs ->
+                    source.readFrom(fs.source(entryName.toZipEntryPath()).buffer())
+                }
+            }
             return@runInterruptible SourceFetchResult(
                 source = ImageSource(source, FileSystem.SYSTEM),
                 mimeType = MimeTypes.getMimeTypeFromExtension(entryName)?.toString(),
