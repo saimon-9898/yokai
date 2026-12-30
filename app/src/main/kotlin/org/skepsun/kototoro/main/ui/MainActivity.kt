@@ -746,6 +746,7 @@ class MainActivity : BaseComposeActivity(), SystemInstallLauncherHost {
         lifecycleScope.launch(Dispatchers.Main) {
             withContext(Dispatchers.Default) {
                 LocalStorageCleanupWorker.enqueue(applicationContext)
+				org.skepsun.kototoro.extensions.update.ExtensionAutoUpdateWorker.schedule(applicationContext)
                 // Local index / ad list refresh moved off direct startService: a service
                 // started from the ON_RESUME dispatch can be rejected with
                 // BackgroundServiceStartNotAllowedException when the uid record still

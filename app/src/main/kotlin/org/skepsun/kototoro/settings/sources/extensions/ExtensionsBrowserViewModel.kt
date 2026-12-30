@@ -57,6 +57,86 @@ class ExtensionsBrowserViewModel @Inject constructor(
 
     val type: ExternalExtensionType = enumValueOf(savedStateHandle.require<String>(ARG_EXTENSION_TYPE))
 
+    private val installLedger = org.skepsun.kototoro.extensions.update.InstallLedger(
+        java.io.File(appContext.filesDir, "extensions/install-ledger.json"),
+    )
+    private val rulePackManager = org.skepsun.kototoro.extensions.update.RemoteRulePackManager(appContext)
+    private val _ledgerEntries = MutableStateFlow<List<org.skepsun.kototoro.extensions.update.InstallRecord>>(emptyList())
+    val ledgerEntries: StateFlow<List<org.skepsun.kototoro.extensions.update.InstallRecord>> = _ledgerEntries
+    private val _rulePackUrl = MutableStateFlow(settings.extensionRulePackUrl)
+    val rulePackUrl: StateFlow<String> = _rulePackUrl
+    private val _rulePackVersion = MutableStateFlow(rulePackManager.getActivePack()?.version ?: -1L)
+    val rulePackVersion: StateFlow<Long> = _rulePackVersion
+
+    fun refreshLedger() {
+        _ledgerEntries.value = installLedger.snapshot()
+            .filter {
+                it.ecosystem == org.skepsun.kototoro.extensions.update.ExtensionEcosystem.JAR ||
+                    it.ecosystem == org.skepsun.kototoro.extensions.update.ExtensionEcosystem.CLOUDSTREAM
+            }
+    }
+
+    fun rollback(ecosystem: org.skepsun.kototoro.extensions.update.ExtensionEcosystem, packageId: String) {
+        launchJob(Dispatchers.IO) {
+            val record = installLedger.get(ecosystem, packageId) ?: return@launchJob
+            val previousPath = record.previousPath ?: return@launchJob
+            val prevFile = java.io.File(previousPath)
+            if (!prevFile.isFile) {
+                installLedger.put(record.copy(state = org.skepsun.kototoro.extensions.update.InstallState.FAILED, lastError = "Previous artifact missing"))
+                refreshLedger()
+                return@launchJob
+            }
+            when (ecosystem) {
+                org.skepsun.kototoro.extensions.update.ExtensionEcosystem.JAR -> {
+                    val rolled = record.copy(
+                        activeVersion = record.previousVersion,
+                        activePath = record.previousPath,
+                        activeSha256 = record.previousSha256,
+                        previousVersion = 0L,
+                        previousPath = null,
+                        previousSha256 = null,
+                        state = org.skepsun.kototoro.extensions.update.InstallState.ROLLED_BACK,
+                        lastError = null,
+                    )
+                    installLedger.put(rolled)
+                    org.skepsun.kototoro.core.extensions.GlobalExtensionManager.initialize(appContext)
+                }
+                org.skepsun.kototoro.extensions.update.ExtensionEcosystem.CLOUDSTREAM -> {
+                    val target = record.activePath?.let(::java.io.File)
+                    if (target != null) {
+                        org.skepsun.kototoro.extensions.update.ExtensionUpdateStorage.copyTo(prevFile, target)
+                    }
+                    val rolled = record.copy(
+                        activeVersion = record.previousVersion,
+                        activePath = record.activePath,
+                        activeSha256 = record.previousSha256,
+                        previousVersion = 0L,
+                        previousPath = null,
+                        previousSha256 = null,
+                        state = org.skepsun.kototoro.extensions.update.InstallState.ROLLED_BACK,
+                        lastError = null,
+                    )
+                    installLedger.put(rolled)
+                    cloudstreamRuntimeManager.initialize()
+                }
+            }
+            refreshLedger()
+        }
+    }
+
+    fun setRulePackUrl(url: String) {
+        settings.extensionRulePackUrl = url
+        _rulePackUrl.value = settings.extensionRulePackUrl
+    }
+
+    fun refreshRulePackStatus() {
+        _rulePackVersion.value = rulePackManager.getActivePack()?.version ?: -1L
+    }
+
+    fun triggerUpdateCheckNow() {
+        org.skepsun.kototoro.extensions.update.ExtensionAutoUpdateWorker.enqueueNow(appContext)
+    }
+
     private val availableExtensions = MutableStateFlow<List<RepoAvailableExtension>>(emptyList())
     private val searchQuery = MutableStateFlow("")
     private val collapsedLanguageGroups = MutableStateFlow<Set<ExtensionsLanguageGroupKey>>(emptySet())

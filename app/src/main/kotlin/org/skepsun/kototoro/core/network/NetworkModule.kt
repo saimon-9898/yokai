@@ -139,8 +139,10 @@ interface NetworkModule {
         fun provideContentHttpClient(
             @BaseHttpClient baseClient: OkHttpClient,
             commonHeadersInterceptor: CommonHeadersInterceptor,
+            remoteRuleOverrideInterceptor: org.skepsun.kototoro.extensions.update.RemoteRuleOverrideInterceptor,
         ): OkHttpClient = baseClient.newBuilder().apply {
             addNetworkInterceptor(CacheLimitInterceptor())
+            addInterceptor(remoteRuleOverrideInterceptor)
             addInterceptor(commonHeadersInterceptor)
         }.build()
 

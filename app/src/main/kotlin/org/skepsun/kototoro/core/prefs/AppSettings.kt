@@ -1096,6 +1096,10 @@ class AppSettings @Inject constructor(@ApplicationContext private val context: C
         get() = prefs.getStringSet(KEY_EXTENSION_LANGUAGES, null) ?: emptySet()
         set(value) = prefs.edit { putStringSet(KEY_EXTENSION_LANGUAGES, value) }
 
+    var extensionRulePackUrl: String
+        get() = prefs.getString(KEY_EXTENSION_RULE_PACK_URL, "") ?: ""
+        set(value) = prefs.edit { putString(KEY_EXTENSION_RULE_PACK_URL, value.trim()) }
+
     var isStrictExtensionLanguageFilter: Boolean
         get() = prefs.getBoolean(KEY_STRICT_EXTENSION_LANGUAGE_FILTER, false)
         set(value) = prefs.edit { putBoolean(KEY_STRICT_EXTENSION_LANGUAGE_FILTER, value) }
@@ -3956,6 +3960,7 @@ class AppSettings @Inject constructor(@ApplicationContext private val context: C
         const val KEY_APP_LOCALE = "app_locale"
         const val KEY_CONTENT_LANGUAGES = "content_languages"
         const val KEY_EXTENSION_LANGUAGES = "extension_languages"
+        const val KEY_EXTENSION_RULE_PACK_URL = "extension_rule_pack_url"
         const val KEY_STRICT_EXTENSION_LANGUAGE_FILTER = "strict_extension_language_filter"
         const val KEY_EXTENSION_INSTALL_POLICIES = "extension_install_policies"
         const val KEY_LOCAL_APK_HOT_RELOAD = "local_apk_hot_reload"

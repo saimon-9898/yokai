@@ -97,7 +97,17 @@ object GlobalExtensionManager {
     private fun doInitialize(context: Context) {
         val startedAt = android.os.SystemClock.elapsedRealtime()
         val pluginDir = File(context.filesDir, "plugins")
-        val plugins = JarExtensionLoader.loadFromDirectory(context, pluginDir)
+        val ledger = org.skepsun.kototoro.extensions.update.InstallLedger(
+            File(context.filesDir, "extensions/install-ledger.json"),
+        )
+        val activeFiles = org.skepsun.kototoro.extensions.update.JarUpdateResolver.resolveActiveJarFiles(
+            pluginDir = pluginDir,
+            ledger = ledger,
+            legacyVersionProvider = { packageId ->
+                context.getSharedPreferences("jar_plugin_versions", Context.MODE_PRIVATE).getLong(packageId, 0L)
+            },
+        )
+        val plugins = JarExtensionLoader.loadFromFiles(context, activeFiles)
         synchronized(this) { applyLoadedPlugins(context, plugins, startedAt) }
     }
 

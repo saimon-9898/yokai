@@ -138,6 +138,13 @@ fun SourcesSettingsRoute(
         extensionInstallBehaviors = extensionInstallBehaviors,
     )
 
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val installLedger = remember { org.skepsun.kototoro.extensions.update.InstallLedger(java.io.File(context.filesDir, "extensions/install-ledger.json")) }
+    val rulePackManager = remember { org.skepsun.kototoro.extensions.update.RemoteRulePackManager(context) }
+    var liveRulePackUrl by remember { mutableStateOf(settings.extensionRulePackUrl) }
+    var liveRulePackVersion by remember { mutableStateOf(rulePackManager.getActivePack()?.version ?: -1L) }
+    var liveLedgerEntries by remember { mutableStateOf(installLedger.snapshot().filter { it.ecosystem == org.skepsun.kototoro.extensions.update.ExtensionEcosystem.JAR || it.ecosystem == org.skepsun.kototoro.extensions.update.ExtensionEcosystem.CLOUDSTREAM }) }
+
     SourcesSettingsScreen(
         page = page,
         overviewTitle = stringResource(R.string.source_preferences_browsing),
@@ -223,6 +230,36 @@ fun SourcesSettingsRoute(
                 types = extensionInstallBehaviorTypes.map { it.name },
                 policy = policy,
             )
+        },
+        rulePackUrl = liveRulePackUrl,
+        rulePackVersion = liveRulePackVersion,
+        ledgerEntries = liveLedgerEntries,
+        onRulePackUrlChange = { url ->
+            settings.extensionRulePackUrl = url
+            liveRulePackUrl = settings.extensionRulePackUrl
+        },
+        onCheckForLiveUpdatesNow = {
+            org.skepsun.kototoro.extensions.update.ExtensionAutoUpdateWorker.enqueueNow(context)
+            liveLedgerEntries = installLedger.snapshot().filter { it.ecosystem == org.skepsun.kototoro.extensions.update.ExtensionEcosystem.JAR || it.ecosystem == org.skepsun.kototoro.extensions.update.ExtensionEcosystem.CLOUDSTREAM }
+            liveRulePackVersion = rulePackManager.getActivePack()?.version ?: -1L
+        },
+        onRollbackLiveUpdate = { ecosystem, packageId ->
+            val record = installLedger.get(ecosystem, packageId)
+            val previousPath = record?.previousPath
+            val prevFile = previousPath?.let(::java.io.File)
+            if (record != null && prevFile != null && prevFile.isFile) {
+                when (ecosystem) {
+                    org.skepsun.kototoro.extensions.update.ExtensionEcosystem.JAR -> {
+                        installLedger.put(record.copy(activeVersion = record.previousVersion, activePath = record.previousPath, activeSha256 = record.previousSha256, previousVersion = 0L, previousPath = null, previousSha256 = null, state = org.skepsun.kototoro.extensions.update.InstallState.ROLLED_BACK, lastError = null))
+                        org.skepsun.kototoro.core.extensions.GlobalExtensionManager.initialize(context)
+                    }
+                    org.skepsun.kototoro.extensions.update.ExtensionEcosystem.CLOUDSTREAM -> {
+                        record.activePath?.let { org.skepsun.kototoro.extensions.update.ExtensionUpdateStorage.copyTo(prevFile, java.io.File(it)) }
+                        installLedger.put(record.copy(activeVersion = record.previousVersion, activeSha256 = record.previousSha256, previousVersion = 0L, previousPath = null, previousSha256 = null, state = org.skepsun.kototoro.extensions.update.InstallState.ROLLED_BACK, lastError = null))
+                    }
+                }
+            }
+            liveLedgerEntries = installLedger.snapshot().filter { it.ecosystem == org.skepsun.kototoro.extensions.update.ExtensionEcosystem.JAR || it.ecosystem == org.skepsun.kototoro.extensions.update.ExtensionEcosystem.CLOUDSTREAM }
         },
     )
 }

@@ -90,6 +90,12 @@ fun SourcesSettingsScreen(
     onExtensionInstallPolicyChange: (String, ExtensionInstallPolicy) -> Unit,
     onBatchSetExtensionInstallPolicy: (ExtensionInstallPolicy) -> Unit,
     onReorderSourcesClick: () -> Unit = {},
+    rulePackUrl: String = "",
+    rulePackVersion: Long = -1L,
+    ledgerEntries: List<org.skepsun.kototoro.extensions.update.InstallRecord> = emptyList(),
+    onRulePackUrlChange: (String) -> Unit = {},
+    onCheckForLiveUpdatesNow: () -> Unit = {},
+    onRollbackLiveUpdate: (org.skepsun.kototoro.extensions.update.ExtensionEcosystem, String) -> Unit = { _, _ -> },
 ) {
     val adultContentFilterOptions = listOf(
         SettingsChoiceOption(
@@ -138,15 +144,62 @@ fun SourcesSettingsScreen(
             )
         }
         if (page == SourcesSettingsPage.EXTENSIONS) {
-            ExtensionSettingsContent(
-                installBehaviorSummary = extensionInstallBehaviorSummary,
-                onInstallBehaviorClick = { isExtensionInstallSheetVisible = true },
-                jarPriorityEditor = jarPriorityEditor,
-                modifier = Modifier.fillMaxWidth(),
-                title = remoteSourcesTitle,
-                installIcon = painterResource(R.drawable.ic_extension),
-                contentPadding = contentPadding,
-            )
+            androidx.compose.foundation.layout.Column(
+                modifier = Modifier.fillMaxWidth().androidx.compose.foundation.verticalScroll(androidx.compose.foundation.rememberScrollState()).androidx.compose.foundation.layout.padding(contentPadding),
+                verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(16.dp),
+            ) {
+                org.skepsun.kototoro.core.ui.settings.ExtensionSettingsGroup(
+                    title = remoteSourcesTitle,
+                    showBrokenSources = false,
+                    installBehaviorSummary = extensionInstallBehaviorSummary,
+                    onShowBrokenChange = null,
+                    onInstallBehaviorClick = { isExtensionInstallSheetVisible = true },
+                    jarPriorityEditor = jarPriorityEditor,
+                    enabled = true,
+                    brokenIcon = null,
+                    installIcon = painterResource(R.drawable.ic_extension),
+                )
+                androidx.compose.foundation.layout.Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+                ) {
+                    androidx.compose.material3.Text("Live Updates & Rollback", style = MaterialTheme.typography.titleMedium)
+                    androidx.compose.material3.OutlinedTextField(
+                        value = rulePackUrl,
+                        onValueChange = onRulePackUrlChange,
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { androidx.compose.material3.Text("Remote Rule-Pack URL") },
+                        singleLine = true,
+                    )
+                    androidx.compose.material3.Text(
+                        text = if (rulePackVersion >= 0L) "Active rule-pack version: $rulePackVersion" else "Active rule-pack version: none",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    androidx.compose.material3.Button(onClick = onCheckForLiveUpdatesNow) {
+                        androidx.compose.material3.Text("Check for Live Updates Now")
+                    }
+                    if (ledgerEntries.isEmpty()) {
+                        androidx.compose.material3.Text("No tracked live-updated extensions yet.", style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        ledgerEntries.forEach { entry ->
+                            androidx.compose.material3.ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                                androidx.compose.foundation.layout.Column(modifier = Modifier.fillMaxWidth().androidx.compose.foundation.layout.padding(12.dp)) {
+                                    androidx.compose.material3.Text("${entry.packageId} (${entry.ecosystem.name})", style = MaterialTheme.typography.titleSmall)
+                                    androidx.compose.material3.Text("Active: ${entry.activeVersion}  State: ${entry.state.name}")
+                                    if (entry.lastError != null) {
+                                        androidx.compose.material3.Text("Last error: ${entry.lastError}", style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    if (entry.previousPath != null) {
+                                        androidx.compose.material3.TextButton(onClick = { onRollbackLiveUpdate(entry.ecosystem, entry.packageId) }) {
+                                            androidx.compose.material3.Text("Rollback to ${entry.previousVersion}")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         } else SourcesSettingsContent(
             state = SourcesSettingsContentState(
                 sortOrder = state.sourcesSortOrder.name,

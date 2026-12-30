@@ -86,6 +86,12 @@ class CloudstreamRuntimeManager @Inject constructor(
     }
     private val deferredPluginPaths = LinkedHashSet<String>()
 
+    private val installLedger by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        org.skepsun.kototoro.extensions.update.InstallLedger(
+            File(context.filesDir, "extensions/install-ledger.json"),
+        )
+    }
+
     init {
         // The backup agent builds its own manager, possibly without an Application; it never shows activities.
         val application = context.applicationContext as? Application
@@ -339,22 +345,68 @@ class CloudstreamRuntimeManager @Inject constructor(
 
     /** Activate before committing install metadata; failed updates restore the previous archive and runtime. */
     @Synchronized
-    fun installPlugin(download: File, archiveName: String, packageName: String) {
+    fun installPlugin(download: File, archiveName: String, packageName: String, version: Long = 0L, expectedSha256: String? = null) {
         require(archiveName.isNotBlank() && File(archiveName).name == archiveName) { "Invalid Cloudstream archive name" }
         val directory = File(File(context.filesDir, "cloudstream"), "plugins").apply { mkdirs() }
+        val storeDir = File(File(context.filesDir, "cloudstream"), "store").apply { mkdirs() }
+        val stagingDir = File(File(context.filesDir, "cloudstream"), ".staging").apply { mkdirs() }
+        val quarantineDir = File(File(context.filesDir, "cloudstream"), "quarantine").apply { mkdirs() }
         val target = File(directory, archiveName)
+        val sha256 = expectedSha256 ?: org.skepsun.kototoro.extensions.update.ExtensionUpdateStorage.sha256(download)
+        val staged = org.skepsun.kototoro.extensions.update.ExtensionUpdateStorage.stageFile(download, stagingDir, "$packageName-$version.cs3")
+        val previousRecord = installLedger.get(org.skepsun.kototoro.extensions.update.ExtensionEcosystem.CLOUDSTREAM, packageName)
+        val previousBackup = if (target.isFile) {
+            val prevName = "$packageName-${previousRecord?.activeVersion?.takeIf { it > 0L } ?: "previous"}.cs3"
+            runCatching { org.skepsun.kototoro.extensions.update.ExtensionUpdateStorage.copyTo(target, File(storeDir, prevName)); File(storeDir, prevName) }.getOrNull()
+        } else null
+        val candidate = org.skepsun.kototoro.extensions.update.InstallRecord(
+            ecosystem = org.skepsun.kototoro.extensions.update.ExtensionEcosystem.CLOUDSTREAM,
+            packageId = packageName,
+            activeVersion = version,
+            activePath = target.absolutePath,
+            activeSha256 = sha256,
+            previousVersion = previousRecord?.activeVersion ?: 0L,
+            previousPath = previousBackup?.absolutePath ?: previousRecord?.activePath,
+            previousSha256 = previousRecord?.activeSha256,
+            state = org.skepsun.kototoro.extensions.update.InstallState.ACTIVATING,
+            lastError = null,
+        )
+        installLedger.put(candidate)
         configureCloudstreamEnvironment()
         try {
-            replaceCloudstreamPluginArchive(download, target) {
+            replaceCloudstreamPluginArchive(staged, target) {
                 loadPlugin(target, packageName, pluginHost())
                 check(loadedPlugins.containsKey(target.absolutePath)) { "Cloudstream plugin did not load: $archiveName" }
             }
+            publishSources()
+            installLedger.put(candidate.copy(state = org.skepsun.kototoro.extensions.update.InstallState.ACTIVE))
+            val keep = setOfNotNull(File(target.absolutePath).name, previousBackup?.name)
+            // keep previous backup in store; prune other old backups for this package
+            storeDir.listFiles()?.filter { it.isFile && it.name.startsWith("$packageName-") && it.name !in keep }?.forEach { runCatching { it.delete() } }
+            staged.delete()
         } catch (error: Throwable) {
+            staged.delete()
             // File rollback completes before rebuilding the previous runtime. Keep the original failure visible.
             runCatching { initialize() }.exceptionOrNull()?.let(error::addSuppressed)
+            val bad = File(quarantineDir, "$packageName-$version-failed.cs3")
+            runCatching { if (target.isFile && !loadedPlugins.containsKey(target.absolutePath)) org.skepsun.kototoro.extensions.update.ExtensionUpdateStorage.copyTo(target, bad) }
+            val rolled = if (previousBackup?.isFile == true || (candidate.previousPath != null && File(candidate.previousPath).isFile)) {
+                candidate.copy(
+                    state = org.skepsun.kototoro.extensions.update.InstallState.ROLLED_BACK,
+                    lastError = error.message ?: error::class.java.simpleName,
+                    lastFailedVersion = candidate.activeVersion,
+                )
+            } else {
+                candidate.copy(
+                    state = org.skepsun.kototoro.extensions.update.InstallState.FAILED,
+                    lastError = error.message ?: error::class.java.simpleName,
+                    lastFailedVersion = candidate.activeVersion,
+                )
+            }
+            installLedger.put(rolled)
+            writeDiagnostic("install:rolled-back package=$packageName version=$version error=${error.javaClass.name}:${error.message}")
             throw error
         }
-        publishSources()
     }
 
     private fun loadPlugin(file: File, packageName: String = file.inferPackageName(), host: Context) {

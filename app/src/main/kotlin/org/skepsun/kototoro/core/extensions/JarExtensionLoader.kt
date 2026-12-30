@@ -122,16 +122,20 @@ object JarExtensionLoader {
     }
 
     fun loadFromDirectory(context: Context, pluginDir: File): List<LoadedJarPlugin> {
-        val cacheDir = context.codeCacheDir.absolutePath
-        val parentClassLoader = context.classLoader
-        val plugins = mutableListOf<LoadedJarPlugin>()
-
         if (!pluginDir.exists()) return emptyList()
-
         val jarFiles = pluginDir
             .listFiles { file -> file.extension.equals("jar", ignoreCase = true) }
             ?.sortedBy { it.name.lowercase() }
             .orEmpty()
+        return loadFromFiles(context, jarFiles)
+    }
+
+    fun loadFromFiles(context: Context, jarFiles: List<File>): List<LoadedJarPlugin> {
+        val cacheDir = context.codeCacheDir.absolutePath
+        val parentClassLoader = context.classLoader
+        val plugins = mutableListOf<LoadedJarPlugin>()
+        if (jarFiles.isEmpty()) return emptyList()
+
         // Two JARs of one package expose the same classes and the same sources, and the stale one is
         // dropped after loading anyway. Dropping it before the scan keeps its whole DEX unread.
         val uniqueJarFiles = deduplicateJarPackages(jarFiles) { it.name }

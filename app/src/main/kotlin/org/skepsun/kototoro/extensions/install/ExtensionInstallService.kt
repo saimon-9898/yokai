@@ -69,6 +69,12 @@ class ExtensionInstallService @Inject constructor(
     /** Packages with an [install] call in flight (covers the post-download phase, unlike [downloadStates]). */
     val installing: StateFlow<Set<String>> = _installing.asStateFlow()
 
+    private val installLedger by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        org.skepsun.kototoro.extensions.update.InstallLedger(
+            File(context.filesDir, "extensions/install-ledger.json"),
+        )
+    }
+
     suspend fun install(
         extension: RepoAvailableExtension,
         mode: ExtensionInstallMode = ExtensionInstallMode.LOCAL_APK,
@@ -148,17 +154,72 @@ class ExtensionInstallService @Inject constructor(
 
         if (extension.type == org.skepsun.kototoro.extensions.repo.ExternalExtensionType.JAR) {
             val pluginsDir = File(context.filesDir, "plugins").apply { mkdirs() }
-            val jarFile = File(pluginsDir, "${extension.pkgName}.jar")
-            outputFile.copyTo(jarFile, overwrite = true)
+            val stagingDir = File(pluginsDir, ".staging")
+            val storeDir = File(pluginsDir, "store")
+            val quarantineDir = File(pluginsDir, "quarantine")
+            val version = extension.versionCode
+            val targetName = "${extension.pkgName}-$version.jar"
+            val previous = installLedger.get(org.skepsun.kototoro.extensions.update.ExtensionEcosystem.JAR, extension.pkgName)
+            val sha256 = org.skepsun.kototoro.extensions.update.ExtensionUpdateStorage.sha256(outputFile)
+            val staged = org.skepsun.kototoro.extensions.update.ExtensionUpdateStorage.stageFile(outputFile, stagingDir, targetName)
             outputFile.delete()
-            context.getSharedPreferences("jar_plugin_versions", Context.MODE_PRIVATE)
-                .edit()
-                .putLong(extension.pkgName, extension.versionCode)
-                .putString("${extension.pkgName}:repo", extension.repoUrl)
-                .putString("${extension.pkgName}:repoName", extension.repoName)
-                .apply()
-            org.skepsun.kototoro.core.extensions.GlobalExtensionManager.initialize(context)
-            return ExtensionInstallResult.Completed
+            val stored = org.skepsun.kototoro.extensions.update.ExtensionUpdateStorage.commitStaged(staged, storeDir, targetName)
+            val candidate = org.skepsun.kototoro.extensions.update.InstallRecord(
+                ecosystem = org.skepsun.kototoro.extensions.update.ExtensionEcosystem.JAR,
+                packageId = extension.pkgName,
+                activeVersion = version,
+                activePath = stored.absolutePath,
+                activeSha256 = sha256,
+                previousVersion = previous?.activeVersion ?: 0L,
+                previousPath = previous?.activePath,
+                previousSha256 = previous?.activeSha256,
+                state = org.skepsun.kototoro.extensions.update.InstallState.ACTIVATING,
+                lastError = null,
+            )
+            installLedger.put(candidate)
+            try {
+                // Smoke check: classloader + factory + source enumeration must succeed before activation.
+                val loaded = org.skepsun.kototoro.core.extensions.JarExtensionLoader.loadFromFiles(context, listOf(stored))
+                require(loaded.isNotEmpty() && loaded.any { it.sources.isNotEmpty() }) {
+                    "Parser JAR loaded but exposed no sources: ${extension.pkgName}"
+                }
+                org.skepsun.kototoro.core.extensions.GlobalExtensionManager.initialize(context)
+                installLedger.put(candidate.copy(state = org.skepsun.kototoro.extensions.update.InstallState.ACTIVE))
+                context.getSharedPreferences("jar_plugin_versions", Context.MODE_PRIVATE)
+                    .edit()
+                    .putLong(extension.pkgName, extension.versionCode)
+                    .putString("${extension.pkgName}:repo", extension.repoUrl)
+                    .putString("${extension.pkgName}:repoName", extension.repoName)
+                    .apply()
+                // Keep only active + one known-good previous artifact.
+                val keep = setOfNotNull(candidate.activePath?.let { File(it).name }, candidate.previousPath?.let { File(it).name })
+                org.skepsun.kototoro.extensions.update.ExtensionUpdateStorage.pruneOldVersions(storeDir, keep)
+                val legacy = File(pluginsDir, "${extension.pkgName}.jar")
+                if (legacy.isFile) legacy.delete()
+                return ExtensionInstallResult.Completed
+            } catch (error: Throwable) {
+                if (error is CancellationException) throw error
+                android.util.Log.e("KototoroInit", "JAR activation failed for ${extension.pkgName}, rolling back", error)
+                org.skepsun.kototoro.extensions.update.ExtensionUpdateStorage.quarantine(stored, quarantineDir, "activate-failed")
+                val rolledBack = if (previous?.activePath != null && File(previous.activePath).isFile) {
+                    previous.copy(
+                        state = org.skepsun.kototoro.extensions.update.InstallState.ROLLED_BACK,
+                        lastError = error.message ?: error::class.java.simpleName,
+                        lastFailedVersion = candidate.activeVersion,
+                    )
+                } else {
+                    candidate.copy(
+                        state = org.skepsun.kototoro.extensions.update.InstallState.FAILED,
+                        activePath = null,
+                        activeSha256 = null,
+                        lastError = error.message ?: error::class.java.simpleName,
+                        lastFailedVersion = candidate.activeVersion,
+                    )
+                }
+                installLedger.put(rolledBack)
+                runCatching { org.skepsun.kototoro.core.extensions.GlobalExtensionManager.initialize(context) }
+                throw error
+            }
         }
 
         if (extension.type == ExternalExtensionType.CLOUDSTREAM) {
@@ -174,7 +235,7 @@ class ExtensionInstallService @Inject constructor(
             // A plugin linking against host API Kototoro lacks still loads on Android, as in Cloudstream; only its
             // load decides. Should it fail, the missing classes are the likelier explanation than its stack trace.
             try {
-                cloudstreamRuntimeManager.installPlugin(outputFile, extension.archiveName, extension.pkgName)
+                cloudstreamRuntimeManager.installPlugin(outputFile, extension.archiveName, extension.pkgName, extension.versionCode)
             } catch (error: Throwable) {
                 val missingClasses = incompatibility?.missingHostClasses.orEmpty()
                 when {
