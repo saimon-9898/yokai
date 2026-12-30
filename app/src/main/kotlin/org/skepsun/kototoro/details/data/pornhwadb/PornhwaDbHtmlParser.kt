@@ -126,17 +126,20 @@ object PornhwaDbHtmlParser {
 
         // Embedded JSON scenes (PornhwaDB SSR includes the full payload):
         // {"chapterStart":3,"chapterEnd":null,"description":"...","tags":[...],"characters":[{name,image}]}
-        val jsonish = html.replace('\\"', "\"").replace("\\/", "/")
+        val jsonish = html.replace("\\\"", "\"").replace("\\/", "/")
         val sceneRe = Regex(
-            "\"chapterStart\":(\d+(?:\.\d+)?)(?:,\"chapterEnd\":(\d+(?:\.\d+)?|null))?,\"description\":\"((?:[^\"\\]|\\.)*)\",\"pageStart\":[^,]*,\"pageEnd\":[^,]*,\"tags\":\[([^\]]*)\],\"characters\":\[([^\]]*)\]",
+            """"chapterStart":(\d+(?:\.\d+)?)(?:,"chapterEnd":(\d+(?:\.\d+)?|null))?,"description":"((?:[^"\\]|\\.)*)","pageStart":[^,]*,"pageEnd":[^,]*,"tags":\[([^\]]*)\],"characters":\[([^\]]*)\]""",
         )
         for (m in sceneRe.findAll(jsonish)) {
             val start = m.groupValues[1].toFloatOrNull() ?: continue
             val end = m.groupValues[2].toFloatOrNull()
-            val tags = Regex("\"([^\"]+)\"").findAll(m.groupValues[4]).map { it.groupValues[1].cleanText() }
+            val tags = Regex(""""([^"]+)"""").findAll(m.groupValues[4]).map { it.groupValues[1].cleanText() }
                 .filter { it.isNotBlank() }.toList()
             val charsInner = m.groupValues[5]
-            val chars = Regex("\"name\":\"([^\"]+)\"(?:(?!\"name\").)*?\"image\":\"([^\"]*)\"", RegexOption.DOT_MATCHES_ALL)
+            val chars = Regex(
+                """"name":"([^"]+)"(?:(?!\"name\").)*?"image":"([^"]*)"""",
+                RegexOption.DOT_MATCHES_ALL,
+            )
                 .findAll(charsInner)
                 .map { mm ->
                     PornhwaDbCharacter(
