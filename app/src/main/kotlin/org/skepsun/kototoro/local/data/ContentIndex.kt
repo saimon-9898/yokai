@@ -36,6 +36,7 @@ import org.skepsun.kototoro.parsers.util.json.mapJSONToSet
 import org.skepsun.kototoro.parsers.util.json.toStringSet
 import org.skepsun.kototoro.parsers.util.runCatchingCancellable
 import org.skepsun.kototoro.parsers.util.toTitleCase
+import org.skepsun.kototoro.local.data.output.resolveLocalCoverUrl
 import org.skepsun.kototoro.local.domain.model.isLocalChapterUrl
 import org.skepsun.kototoro.local.epub.normalizeEpubChapterUrl
 import java.io.File
@@ -147,12 +148,12 @@ class ContentIndex(source: String?) {
             publicUrl = json.getStringOrNull(KEY_PUBLIC_URL).orEmpty(),
             authors = json.optJSONArray(KEY_AUTHORS)?.toStringSet()
                 ?: setOfNotNull(json.getStringOrNull(KEY_AUTHOR)),
-            largeCoverUrl = json.getStringOrNull(KEY_COVER_LARGE),
+            largeCoverUrl = json.getStringOrNull(KEY_COVER_LARGE)?.resolveLocalCoverUrl(),
             source = source,
             rating = json.getFloatOrDefault(KEY_RATING, RATING_UNKNOWN),
             contentRating = json.getEnumValueOrNull(KEY_CONTENT_RATING, ContentRating::class.java)
                 ?: if (json.getBooleanOrDefault(KEY_NSFW, false)) ContentRating.ADULT else null,
-            coverUrl = json.getStringOrNull(KEY_COVER),
+            coverUrl = json.getStringOrNull(KEY_COVER)?.resolveLocalCoverUrl(),
             state = json.getEnumValueOrNull(KEY_STATE, ContentState::class.java),
             description = json.getStringOrNull(KEY_DESCRIPTION),
             tags = json.optJSONArray(KEY_TAGS)?.mapJSONToSet { x ->

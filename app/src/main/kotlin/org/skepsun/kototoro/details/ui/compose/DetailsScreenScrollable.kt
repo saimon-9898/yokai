@@ -425,7 +425,8 @@ internal fun DetailsScrollableContent(
         )
         if (resolvedContentType == org.skepsun.kototoro.parsers.model.ContentType.HENTAI_MANGA ||
             resolvedContentType == org.skepsun.kototoro.parsers.model.ContentType.MANHWA ||
-            content?.source?.isPornhwaMetadataEligible() == true
+            content?.source?.isPornhwaMetadataEligible() == true ||
+            content?.contentRating == org.skepsun.kototoro.parsers.model.ContentRating.ADULT
         ) {
             PornhwaDbPanel(
                 title = content?.title.orEmpty(),

@@ -540,7 +540,9 @@ abstract class ChaptersPagesViewModel(
             mangaDetails.collect { details ->
                 val content = details?.toContent() ?: return@collect
                 if (content.isLocal || content.chapters.isNullOrEmpty()) return@collect
-                if (!isPornhwaFetchEligible(content.source)) return@collect
+                if (!isPornhwaFetchEligible(content.source) &&
+                    content.contentRating != org.skepsun.kototoro.parsers.model.ContentRating.ADULT
+                ) return@collect
                 val title = content.title.trim()
                 if (title.length < 2 || PornhwaDbCache.get(title) != null) return@collect
                 if (lastPornhwaFetchTitle == title) return@collect

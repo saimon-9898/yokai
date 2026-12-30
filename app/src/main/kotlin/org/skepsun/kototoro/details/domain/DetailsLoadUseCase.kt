@@ -529,7 +529,11 @@ class DetailsLoadUseCase @Inject constructor(
      * while keeping the selected media source as the content source for playback/reading.
      */
     private suspend fun enrichHentaiMetadataIfNeeded(manga: Content): Content {
-        if (manga.isLocal) return manga
+        // Local (downloaded/imported) titles carry no NSFW source flag; their
+        // persisted ADULT rating is the eligibility signal for PornhwaDB.
+        val isAdultLocal = manga.isLocal &&
+            manga.contentRating == org.skepsun.kototoro.parsers.model.ContentRating.ADULT
+        if (manga.isLocal && !isAdultLocal) return manga
         if (manga.source.name.contains("pornhwadb", ignoreCase = true)) return manga
 
         val enabledSources = runCatchingCancellable {
@@ -541,7 +545,9 @@ class DetailsLoadUseCase @Inject constructor(
         val resolvedSource = enabledSources.firstOrNull {
             it.name.equals(manga.source.name, ignoreCase = true)
         }
-        if (!manga.source.isPornhwaMetadataEligible() && resolvedSource?.isPornhwaMetadataEligible() != true) {
+        if (!isAdultLocal && !manga.source.isPornhwaMetadataEligible() &&
+            resolvedSource?.isPornhwaMetadataEligible() != true
+        ) {
             return manga
         }
 

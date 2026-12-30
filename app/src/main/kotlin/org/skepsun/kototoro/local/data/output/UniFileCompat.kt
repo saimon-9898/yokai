@@ -62,6 +62,23 @@ fun Uri.resolvePrimaryFilePathOrNull(): String? {
 }
 
 /**
+ * Rewrites a persisted local cover reference to a directly loadable file URI
+ * when it is a primary-volume SAF document/tree URI and the underlying file
+ * exists. Persisted SAF covers (e.g. from backup imports) break after an
+ * uninstall/reinstall signature change revokes the tree grant: Coil then
+ * fails every load and posters stay blank, while the same file loads fine
+ * by path. Non-SAF values (http(s), file://) and missing files are unchanged.
+ */
+fun String.resolveLocalCoverUrl(): String {
+    if (!startsWith(ContentResolver.SCHEME_CONTENT + "://")) return this
+    val uri = runCatching { Uri.parse(this) }.getOrNull() ?: return this
+    val path = uri.resolvePrimaryFilePathOrNull() ?: return this
+    val file = File(path)
+    if (!file.isFile) return this
+    return Uri.fromFile(file).toString()
+}
+
+/**
  * Opens [uri] via the resolver, falling back to a direct file-path read for
  * primary-storage documents when the resolver open is denied or returns null
  * (see [resolvePrimaryFilePathOrNull]). The original failure is propagated when
