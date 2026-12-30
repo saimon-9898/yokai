@@ -71,7 +71,9 @@ fun PornhwaDbPanel(
         loading = true
         val slug = slugHint ?: title.lowercase().replace(Regex("""[^a-z0-9\s-]"""), "").trim().replace(Regex("""\s+"""), "-")
         meta = runCatching {
-            PornhwaDbMetadataService(client).fetchBySlug(slug, readerSlug = slug)
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                PornhwaDbMetadataService(client).fetchBySlug(slug, readerSlug = slug)
+            }
         }.getOrNull()
         loading = false
     }

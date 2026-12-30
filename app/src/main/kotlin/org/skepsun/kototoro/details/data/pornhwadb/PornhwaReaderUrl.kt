@@ -10,6 +10,14 @@ object PornhwaReaderUrl {
 
     fun knownReaderSeriesId(slug: String): String? = KNOWN_SERIES_IDS[slug.lowercase()]
 
+    // Known slug -> PornhwaDB numeric id (SSR pages require /pornhwa/<id>/<slug>;
+    // slug-only SSR URLs return 403, verified against the live site).
+    private val KNOWN_PORNHWA_IDS = mapOf(
+        "secret-class" to 191,
+    )
+
+    fun knownPornhwaDbId(slug: String): Int? = KNOWN_PORNHWA_IDS[slug.lowercase()]
+
     fun seriesIdAndSlug(url: String): Pair<String, String>? {
         val m = SERIES_RE.find(url) ?: return null
         return m.groupValues[1] to m.groupValues[2]
