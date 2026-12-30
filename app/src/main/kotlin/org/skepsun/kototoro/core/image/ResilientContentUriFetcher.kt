@@ -107,6 +107,9 @@ class ResilientContentUriFetcher(
 			val docId = runCatching {
 				when {
 					DocumentsContract.isDocumentUri(context, uri) -> DocumentsContract.getDocumentId(uri)
+					DocumentsContract.isTreeUri(uri) -> runCatching {
+						DocumentsContract.getDocumentId(uri)
+					}.getOrNull() ?: uri.lastPathSegment
 					uri.authority == "com.android.externalstorage.documents" -> uri.lastPathSegment
 					else -> null
 				}

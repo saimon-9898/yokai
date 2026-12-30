@@ -47,7 +47,9 @@ class PornhwaDbMetadataService(
                     PornhwaDbHtmlParser.parseMetadata(html, url)
                 }
             }.getOrNull()
-            if (meta != null) return cache(sanitize(meta))
+            // Soft-404s redirect to the homepage, whose <title>/og:title parses
+            // as a valid-looking but useless "Pornhwa DB" metadata object.
+            if (meta != null && meta.isPlausibleForSlug(slug)) return cache(sanitize(meta))
         }
         return null
     }
@@ -84,6 +86,20 @@ class PornhwaDbMetadataService(
             null
         }
     }.getOrNull()
+
+    /**
+     * Rejects soft-404/homepage SSR responses: their parsed title is the site
+     * name and they carry no scenes/tags/cast for the requested slug.
+     */
+    private fun PornhwaDbMetadata.isPlausibleForSlug(slug: String): Boolean {
+        val normalizedTitle = title.lowercase().replace(Regex("""[^a-z0-9]+"""), " ").trim()
+        if (normalizedTitle == "pornhwa db" || normalizedTitle == "pornhwa") return false
+        if (chapters.isEmpty() && tags.isEmpty() && characters.isEmpty()) return false
+        val slugWords = slug.replace('-', ' ').trim().lowercase().split(" ").filter { it.length > 2 }
+        if (slugWords.isEmpty()) return true
+        val titleWords = normalizedTitle.split(" ").filter { it.length > 2 }.toSet()
+        return slugWords.any { it in titleWords }
+    }
 
     private fun cache(meta: PornhwaDbMetadata): PornhwaDbMetadata {
         PornhwaDbCache.put(meta)

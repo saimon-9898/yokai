@@ -289,8 +289,17 @@ private class LocalUriCoverFetcher(
         val stream: InputStream = if (uri.scheme == "file") {
             FileInputStream(File(requireNotNull(uri.path) { "File uri path is null: $uri" }))
         } else {
-            context.contentResolver.openInputStream(uri)
-                ?: throw IOException("Unable to open $uri")
+            try {
+                context.contentResolver.openInputStream(uri)
+                    ?: throw IOException("Unable to open $uri")
+            } catch (e: Exception) {
+                // SAF grants from a previous install signature are denied by the
+                // media provider ("com.android.externalstorage has no access")
+                // even though the file is readable by path. Fall back like
+                // ResilientContentUriFetcher does for non-cover requests.
+                val file = ResilientContentUriFetcher.resolveLocalFile(context, uri) ?: throw e
+                FileInputStream(file)
+            }
         }
         val mimeType = runCatching { context.contentResolver.getType(uri) }.getOrNull()
             ?.toMimeTypeOrNull()?.toString()
