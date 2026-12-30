@@ -394,7 +394,7 @@ class SingleContentImporter @Inject constructor(
                 child.copyTo(target)
             }
         } else {
-            openInputStream().use { input -> destination.openOutputStream().use(input::copyTo) }
+            openInputStreamCompat().use { input -> destination.openOutputStream().use(input::copyTo) }
         }
     }
 
