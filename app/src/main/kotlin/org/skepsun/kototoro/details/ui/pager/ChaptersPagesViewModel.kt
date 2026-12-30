@@ -43,6 +43,10 @@ import org.skepsun.kototoro.core.util.ext.combine
 import org.skepsun.kototoro.core.util.ext.requireValue
 import org.skepsun.kototoro.core.util.ext.sortedWithSafe
 import org.skepsun.kototoro.details.data.ContentDetails
+import org.skepsun.kototoro.details.data.pornhwadb.PornhwaChapterMeta
+import org.skepsun.kototoro.details.data.pornhwadb.PornhwaChapterSelection
+import org.skepsun.kototoro.details.data.pornhwadb.PornhwaDbCache
+import org.skepsun.kototoro.details.data.pornhwadb.PornhwaDbMetadataService
 import org.skepsun.kototoro.details.domain.DetailsInteractor
 import org.skepsun.kototoro.details.domain.calculateGroupedChapterProgress
 import org.skepsun.kototoro.details.ui.DetailsActivity
@@ -121,6 +125,21 @@ abstract class ChaptersPagesViewModel(
 
     private val chaptersQuery = MutableStateFlow("")
     val chapterQuery: StateFlow<String> = chaptersQuery
+
+    data class PornhwaChapterFilter(
+        val tags: Set<String> = emptySet(),
+        val characters: Set<String> = emptySet(),
+    ) {
+        val isActive: Boolean get() = tags.isNotEmpty() || characters.isNotEmpty()
+    }
+
+    private val _pornhwaFilter = MutableStateFlow(PornhwaChapterFilter())
+    val pornhwaFilter: StateFlow<PornhwaChapterFilter> = _pornhwaFilter
+
+    private val _pornhwaMetaLoading = MutableStateFlow(false)
+    val pornhwaMetaLoading: StateFlow<Boolean> = _pornhwaMetaLoading
+
+    private var lastPornhwaFetchTitle: String? = null
     val selectedBranch = MutableStateFlow<String?>(null)
 
     val manga = mangaDetails.map { x -> x?.toContent() }
@@ -416,7 +435,60 @@ abstract class ChaptersPagesViewModel(
         val filtered = list.hideReadAndOrder(hideRead = hideReadChapters, reversed = reversed)
         val merged = if (mergeRepeatedChapters) filtered.mergeRepeated() else filtered
         merged.filterSearch(query)
+    }.combine(PornhwaDbCache.version) { list, _ ->
+        val title = mangaDetails.value?.toContent()?.title.orEmpty()
+        if (title.isBlank()) {
+            list
+        } else {
+            list.map { item ->
+                val meta = PornhwaDbCache.metaFor(title, item.chapter.number)
+                item.copy(
+                    pornhwaTags = meta?.tags.orEmpty(),
+                    pornhwaCharacters = meta?.characters.orEmpty(),
+                    pornhwaType = meta?.type,
+                )
+            }
+        }
+    }.combine(_pornhwaFilter) { list, filter ->
+        if (!filter.isActive) {
+            list
+        } else {
+            list.filter { item ->
+                PornhwaChapterMeta(item.pornhwaTags, item.pornhwaCharacters, item.pornhwaType)
+                    .matches(filter.tags, filter.characters)
+            }
+        }
     }.stateIn(viewModelScope + Dispatchers.Default, SharingStarted.Eagerly, emptyList())
+
+    fun setPornhwaFilter(tags: Set<String>, characters: Set<String>) {
+        val filter = PornhwaChapterFilter(tags = tags, characters = characters)
+        _pornhwaFilter.value = filter
+        PornhwaChapterSelection.set(tags, characters)
+    }
+
+    fun togglePornhwaTag(tag: String) {
+        val current = _pornhwaFilter.value
+        val nextTags = if (current.tags.any { it.equals(tag, ignoreCase = true) }) {
+            current.tags.filterNot { it.equals(tag, ignoreCase = true) }.toSet()
+        } else {
+            current.tags + tag
+        }
+        setPornhwaFilter(nextTags, current.characters)
+    }
+
+    fun togglePornhwaCharacter(name: String) {
+        val current = _pornhwaFilter.value
+        val nextChars = if (current.characters.any { it.equals(name, ignoreCase = true) }) {
+            current.characters.filterNot { it.equals(name, ignoreCase = true) }.toSet()
+        } else {
+            current.characters + name
+        }
+        setPornhwaFilter(current.tags, nextChars)
+    }
+
+    fun clearPornhwaFilter() {
+        setPornhwaFilter(emptySet(), emptySet())
+    }
 
     protected fun notifyDownloadChanged() {
         downloadInvalidation.value = downloadInvalidation.value + 1
@@ -446,6 +518,40 @@ abstract class ChaptersPagesViewModel(
     }
 
     init {
+        launchJob(Dispatchers.Default) {
+            PornhwaChapterSelection.flow.collect { selection ->
+                val filter = PornhwaChapterFilter(tags = selection.tags, characters = selection.characters)
+                if (filter != _pornhwaFilter.value) {
+                    _pornhwaFilter.value = filter
+                }
+            }
+        }
+        launchJob(Dispatchers.Default) {
+            mangaDetails.collect { details ->
+                val content = details?.toContent() ?: return@collect
+                if (content.isLocal || content.chapters.isNullOrEmpty()) return@collect
+                if (content.source.getContentType() != ContentType.HENTAI_MANGA) return@collect
+                val title = content.title.trim()
+                if (title.length < 2 || PornhwaDbCache.get(title) != null) return@collect
+                if (lastPornhwaFetchTitle == title) return@collect
+                lastPornhwaFetchTitle = title
+                _pornhwaMetaLoading.value = true
+                try {
+                    val slug = title.lowercase()
+                        .replace(Regex("""[^a-z0-9\s-]"""), "")
+                        .trim()
+                        .replace(Regex("""\s+"""), "-")
+                    withContext(Dispatchers.IO) {
+                        runCatching {
+                            PornhwaDbMetadataService(okhttp3.OkHttpClient.Builder().build())
+                                .fetchBySlug(slug, readerSlug = slug)
+                        }.getOrNull()
+                    }
+                } finally {
+                    _pornhwaMetaLoading.value = false
+                }
+            }
+        }
         launchJob(Dispatchers.Default) {
             localStorageChanges
                 .collect { onDownloadComplete(it) }

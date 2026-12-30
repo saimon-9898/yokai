@@ -117,12 +117,18 @@ fun FilterSheetRoute(
     val context = LocalContext.current
     val resources = context.resources
 
+    var autoSavedFiltersApplied by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         filter.refreshFilters()
-        if (applyAutoSavedFilters) {
-            savedFiltersProperty.availableItems
+    }
+    LaunchedEffect(savedFiltersProperty.availableItems) {
+        if (applyAutoSavedFilters && !autoSavedFiltersApplied) {
+            val auto = savedFiltersProperty.availableItems
                 .filter { it.autoEnabled && it !in savedFiltersProperty.selectedItems }
-                .forEach { filter.toggleSavedFilter(it) }
+            if (auto.isNotEmpty()) {
+                auto.forEach { filter.toggleSavedFilter(it) }
+                autoSavedFiltersApplied = true
+            }
         }
     }
 

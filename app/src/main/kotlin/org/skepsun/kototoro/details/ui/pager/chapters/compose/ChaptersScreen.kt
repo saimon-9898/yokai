@@ -19,6 +19,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -95,6 +96,13 @@ fun ChaptersScreen(
     onSelectionActionClick: (Int) -> Unit,
     onClearSelection: () -> Unit,
     dragModifier: Modifier = Modifier,
+    pornhwaLeadingContent: (@Composable () -> Unit)? = null,
+    pornhwaSelectedTags: Set<String> = emptySet(),
+    pornhwaSelectedCharacters: Set<String> = emptySet(),
+    onPornhwaTagClick: (String) -> Unit = {},
+    onPornhwaTagLongClick: (String) -> Unit = onPornhwaTagClick,
+    onPornhwaCharacterClick: (String) -> Unit = {},
+    onPornhwaCharacterLongClick: (String) -> Unit = onPornhwaCharacterClick,
 ) {
     val context = LocalContext.current
     val hapticFeedback = LocalHapticFeedback.current
@@ -157,14 +165,19 @@ fun ChaptersScreen(
         listState = listState,
         gridState = gridState,
         contentModifier = paneNestedScrollModifier,
-        leadingContent = if (missingChapterTotal > 0) {
+        leadingContent = if (missingChapterTotal > 0 || pornhwaLeadingContent != null) {
             {
-                Text(
-                    text = pluralStringResource(R.plurals.chapters_missing, missingChapterTotal, missingChapterTotal),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                )
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    if (missingChapterTotal > 0) {
+                        Text(
+                            text = pluralStringResource(R.plurals.chapters_missing, missingChapterTotal, missingChapterTotal),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                        )
+                    }
+                    pornhwaLeadingContent?.invoke()
+                }
             }
         } else {
             null
@@ -215,7 +228,13 @@ fun ChaptersScreen(
                 if (isGrid) {
                     ChapterGridCard(item, selectedItemIds.contains(item.chapter.id), onClick,
                         onLongClick = { onItemLongClick(item) }, focusRequester = focusRequester,
-                        showFirstPageThumbnail = showFirstPageThumbnails)
+                        showFirstPageThumbnail = showFirstPageThumbnails,
+                        pornhwaSelectedTags = pornhwaSelectedTags,
+                        pornhwaSelectedCharacters = pornhwaSelectedCharacters,
+                        onPornhwaTagClick = onPornhwaTagClick,
+                        onPornhwaTagLongClick = onPornhwaTagLongClick,
+                        onPornhwaCharacterClick = onPornhwaCharacterClick,
+                        onPornhwaCharacterLongClick = onPornhwaCharacterLongClick)
                 } else {
                     val isSelectionActive = selectedItemIds.isNotEmpty()
                     val canDownload = onItemDownload != null && !isSelectionActive &&
@@ -225,7 +244,13 @@ fun ChaptersScreen(
                         onLongClick = { onItemLongClick(item) }, focusRequester = focusRequester,
                         onDownload = if (canDownload) ({ onItemDownload?.invoke(item) }) else null,
                         onTranslate = if (canTranslate) ({ requestTranslate(item) }) else null,
-                        showFirstPageThumbnail = showFirstPageThumbnails)
+                        showFirstPageThumbnail = showFirstPageThumbnails,
+                        pornhwaSelectedTags = pornhwaSelectedTags,
+                        pornhwaSelectedCharacters = pornhwaSelectedCharacters,
+                        onPornhwaTagClick = onPornhwaTagClick,
+                        onPornhwaTagLongClick = onPornhwaTagLongClick,
+                        onPornhwaCharacterClick = onPornhwaCharacterClick,
+                        onPornhwaCharacterLongClick = onPornhwaCharacterLongClick)
                 }
             }
             is ChapterGapItem -> ChapterGapDivider(item.missingCount)

@@ -67,6 +67,13 @@ The APK is customized around specific plugins/extensions. Goal: make the app ada
 - Implemented (generic): G4 details-time split-series merge; G2 tag/actress/category opens source-filtered content list; G3 PornhwaDB metadata auto-merge fallback for hentai manga when installed; G1 Aniyomi filter mapping refreshed from source + exclusive select/sort groups; CI compile blockers fixed.
 - Still needs real plugin/device validation: wowxxx/sextb same-page in-place live category flow, full dynamic-filter-node UI bridge for every source type, explicit metadata-source selector UI.
 
+
+- 2026-12-30 addendum (PornhwaDB chapter-list/reader integration + filters + hentai2read):
+  - PornhwaDB scene meta (tags, characters with images, Standard/Uncensored type) is now attached to REAL chapter rows (`ChapterListItem.pornhwa*`) via `PornhwaDbCache` (populated by `PornhwaDbMetadataService`, API-key + SSR). Clicking a tag/character chip filters the SAME chapter list in place (`ChaptersPagesViewModel.pornhwaFilter`, shared `PornhwaChapterSelection` holder); long-press enters multi-select with ✅/Reset bar; skeleton rows only while meta loads. Details panel is header-only now (no duplicate chapter list) and no longer shows the bogus "Characters" entry (parser sanitizes heading links).
+  - Reader: current-chapter characters/tags overlay fades with the reader controls; tap/long-press multi-selects, ✅ applies the shared selection and opens the chapters panel filtered.
+  - Filters: all filter option flows are now Eagerly preloaded in `FilterCoordinator`; dynamic-node loading is failure-isolated so one bad source call can't blank the sheet forever; auto-saved filters apply on first real emission instead of a stale empty read. Mihon `invalidateFilterOptions` already cleared dynamic cache.
+  - hentai2read: root cause is the site redesign (series moved to /doujinshi/<id>-<slug>, reader to /reader/<slug>/<chapterId>/page-1 with embedded JSON images) — the legacy extension targets the dead structure. Added built-in `Hentai2Read` source verified against the live site (search `/search?q=&page=`, embedded-JSON chapters/images). NOTE: UI features above are compiled APK code and require this build; source selectors can later live-update via extension/rule-pack updates without recompiling.
+
 ## Work plan
 
 ### Phase A — Analysis (do first)

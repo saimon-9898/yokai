@@ -41,7 +41,9 @@ import coil3.compose.AsyncImage
 import org.skepsun.kototoro.details.data.pornhwadb.PornhwaDbChapterScene
 import org.skepsun.kototoro.details.data.pornhwadb.PornhwaDbCharacter
 import org.skepsun.kototoro.details.data.pornhwadb.PornhwaDbMetadata
+import org.skepsun.kototoro.details.data.pornhwadb.PornhwaChapterSelection
 import org.skepsun.kototoro.details.data.pornhwadb.PornhwaDbMetadataService
+import org.skepsun.kototoro.details.data.pornhwadb.isBogusCharacterName
 import okhttp3.OkHttpClient
 
 @OptIn(ExperimentalLayoutApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
@@ -58,6 +60,12 @@ fun PornhwaDbPanel(
     var selectedChars by remember(title, slugHint) { mutableStateOf(setOf<String>()) }
     var filterMode by remember { mutableStateOf(false) }
 
+    fun applySelection(tags: Set<String> = selectedTags, characters: Set<String> = selectedChars) {
+        selectedTags = tags
+        selectedChars = characters
+        PornhwaChapterSelection.set(tags, characters)
+    }
+
     val client = remember { OkHttpClient.Builder().build() }
     LaunchedEffect(title, slugHint) {
         loading = true
@@ -70,8 +78,11 @@ fun PornhwaDbPanel(
 
     val m = meta ?: run {
         if (loading) {
-            Row(modifier = modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.Center) {
-                CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+            Column(modifier = modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(horizontalArrangement = Arrangement.Center, modifier = Modifier.fillMaxWidth()) {
+                    CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+                }
+                repeat(3) { SkeletonLine() }
             }
         }
         return
@@ -81,6 +92,8 @@ fun PornhwaDbPanel(
         (selectedTags.isEmpty() || selectedTags.all { t -> ch.tags.any { it.equals(t, true) } }) &&
         (selectedChars.isEmpty() || selectedChars.all { c -> ch.characters.any { it.name.equals(c, true) } })
     }
+
+    val displayCharacters = m.characters.filter { !it.name.isBogusCharacterName() }
 
     Column(modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         val uriHandler = LocalUriHandler.current
@@ -98,24 +111,24 @@ fun PornhwaDbPanel(
                 m.tags.forEach { tag ->
                     val selected = tag in selectedTags
                     FilterPill(text = tag, selected = selected, onClick = {
-                        selectedTags = if (selected) selectedTags - tag else selectedTags + tag
+                        applySelection(tags = if (selected) selectedTags - tag else selectedTags + tag)
                     }, onLongClick = {
                         filterMode = true
-                        selectedTags = if (selected) selectedTags - tag else selectedTags + tag
+                        applySelection(tags = if (selected) selectedTags - tag else selectedTags + tag)
                     })
                 }
             }
         }
 
-        if (m.characters.isNotEmpty()) {
+        if (displayCharacters.isNotEmpty()) {
             Text("Characters", style = MaterialTheme.typography.labelLarge)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(m.characters) { c ->
+                items(displayCharacters) { c ->
                     val selected = c.name in selectedChars
                     Column(
                         modifier = Modifier.combinedClickable(
-                            onClick = { selectedChars = if (selected) selectedChars - c.name else selectedChars + c.name },
-                            onLongClick = { filterMode = true; selectedChars = if (selected) selectedChars - c.name else selectedChars + c.name }
+                            onClick = { applySelection(characters = if (selected) selectedChars - c.name else selectedChars + c.name) },
+                            onLongClick = { filterMode = true; applySelection(characters = if (selected) selectedChars - c.name else selectedChars + c.name) }
                         ),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
@@ -136,22 +149,11 @@ fun PornhwaDbPanel(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("${filteredChapters.size} chapters", style = MaterialTheme.typography.labelMedium)
                 Spacer(Modifier.weight(1f))
-                TextButton(onClick = { selectedTags = emptySet(); selectedChars = emptySet(); filterMode = false }) { Text("Reset") }
-                TextButton(onClick = { filterMode = false }) { Text("✅ Navigate") }
+                TextButton(onClick = { applySelection(emptySet(), emptySet()); filterMode = false }) { Text("Reset") }
+                TextButton(onClick = { filterMode = false }) { Text("✅") }
             }
         }
 
-        if (filteredChapters.isNotEmpty()) {
-            Text("Chapters", style = MaterialTheme.typography.labelLarge)
-            if (loading) {
-                repeat(3) { SkeletonLine() }
-            }
-            filteredChapters.take(200).forEach { ch ->
-                ChapterSceneRow(ch = ch, onTagClick = { tag ->
-                    selectedTags = if (tag in selectedTags) selectedTags - tag else selectedTags + tag
-                })
-            }
-        }
     }
 }
 
@@ -164,48 +166,6 @@ private fun FilterPill(text: String, selected: Boolean, onClick: () -> Unit, onL
         modifier = Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)
     ) {
         Text(text, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), style = MaterialTheme.typography.labelMedium)
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun ChapterSceneRow(ch: PornhwaDbChapterScene, onTagClick: (String) -> Unit) {
-    val uriHandler = LocalUriHandler.current
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(enabled = !ch.url.isNullOrBlank()) { ch.url?.let { runCatching { uriHandler.openUri(it) } } }
-            .padding(vertical = 6.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(ch.name, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
-            ch.type?.let {
-                Surface(shape = RoundedCornerShape(999.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
-                    Text(it, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall)
-                }
-            }
-        }
-        if (ch.tags.isNotEmpty() || ch.characters.isNotEmpty()) {
-            androidx.compose.foundation.layout.FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                ch.characters.take(3).forEach { c ->
-                    Surface(shape = RoundedCornerShape(999.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
-                        Text(c.name, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp), style = MaterialTheme.typography.labelSmall)
-                    }
-                }
-                ch.tags.take(5).forEach { tag ->
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = MaterialTheme.colorScheme.tertiaryContainer,
-                        modifier = Modifier.clickable { onTagClick(tag) }
-                    ) {
-                        Text(tag, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp), style = MaterialTheme.typography.labelSmall)
-                    }
-                }
-            }
-        }
     }
 }
 

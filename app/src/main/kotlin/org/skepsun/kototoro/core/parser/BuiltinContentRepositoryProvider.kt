@@ -5,6 +5,7 @@ import org.skepsun.kototoro.core.model.LocalNovelSource
 import org.skepsun.kototoro.core.model.LocalVideoSource
 import org.skepsun.kototoro.core.model.LinkedPhoneSource
 import org.skepsun.kototoro.core.model.LinkedPhoneVideoSource
+import org.skepsun.kototoro.core.model.Hentai2ReadSource
 import org.skepsun.kototoro.core.model.PornhwaReaderSource
 import org.skepsun.kototoro.core.model.UnknownContentSource
 import org.skepsun.kototoro.local.data.LinkedPhoneRepository
@@ -20,7 +21,7 @@ class BuiltinContentRepositoryProvider @Inject constructor(
 ) : ContentRepositoryProvider {
 
     override fun supports(source: ContentSource): Boolean {
-        return source == LocalMangaSource || source == LocalNovelSource || source == LocalVideoSource || source == LinkedPhoneSource || source == LinkedPhoneVideoSource || source == UnknownContentSource || source == PornhwaReaderSource
+        return source == LocalMangaSource || source == LocalNovelSource || source == LocalVideoSource || source == LinkedPhoneSource || source == LinkedPhoneVideoSource || source == UnknownContentSource || source == PornhwaReaderSource || source == Hentai2ReadSource
     }
 
     override fun create(source: ContentSource): ContentRepository? {
@@ -30,6 +31,7 @@ class BuiltinContentRepositoryProvider @Inject constructor(
             LocalVideoSource -> localMangaRepository
             LinkedPhoneSource, LinkedPhoneVideoSource -> linkedPhoneRepository
             PornhwaReaderSource -> PornhwaReaderRepository(source)
+            Hentai2ReadSource -> Hentai2ReadRepository(source)
             UnknownContentSource -> EmptyContentRepository(source)
             else -> null
         }

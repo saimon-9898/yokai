@@ -42,46 +42,36 @@ class PornhwaDbApi(
             data.has("averageRating") && !data.isNull("averageRating") -> data.optDouble("averageRating").takeIf { !it.isNaN() }?.let { String.format("%.2f", it) }
             else -> null
         }
-        val tags = data.optJSONArray("genreTags")?.toStringList() ?: emptyList()
-        val characters = data.optJSONArray("characters")?.let { arr ->
-            (0 until arr.length()).mapNotNull { i ->
-                val o = arr.optJSONObject(i) ?: return@mapNotNull null
-                val name = o.optString("name").trim()
-                if (name.isBlank()) return@mapNotNull null
-                PornhwaDbCharacter(
-                    name = name,
-                    imageUrl = o.optString("image").takeIf { it.isNotBlank() },
-                    url = o.optInt("id").takeIf { it > 0 }?.let { "https://pornhwadb.com/character/$it" },
-                )
-            }
-        } ?: emptyList()
+        val tags = (data.optJSONArray("genreTags")?.toStringList() ?: emptyList()) +
+            (data.optJSONArray("genres")?.toStringList() ?: emptyList())
+        val characters = parseCharactersArray(data.optJSONArray("characters") ?: data.optJSONArray("cast"))
+            .filter { !it.name.isBogusCharacterName() }
+            .distinctBy { it.name.lowercase() }
 
         val chapters = data.optJSONArray("chapters")?.let { arr ->
             (0 until arr.length()).mapNotNull { i ->
                 val o = arr.optJSONObject(i) ?: return@mapNotNull null
-                val chapterNum = when {
-                    o.has("chapterStart") && !o.isNull("chapterStart") -> o.optDouble("chapterStart").toFloat()
-                    else -> null
-                }
+                val chapterNum = listOf("chapterStart", "chapter", "chapterNumber", "number")
+                    .firstNotNullOfOrNull { key ->
+                        if (o.has(key) && !o.isNull(key)) o.optDouble(key).toFloat().takeIf { !it.isNaN() } else null
+                    }
                 val sceneName = o.optString("description").trim().ifBlank {
+                    o.optString("title").trim()
+                }.ifBlank {
                     chapterNum?.let { "Chapter ${if (it % 1f == 0f) it.toInt().toString() else it.toString()}" } ?: return@mapNotNull null
                 }
-                val sceneTags = o.optJSONArray("tags")?.toStringList() ?: emptyList()
-                val sceneChars = o.optJSONArray("characters")?.let { ca ->
-                    (0 until ca.length()).mapNotNull { j ->
-                        val co = ca.optJSONObject(j) ?: return@mapNotNull null
-                        val cn = co.optString("name").trim()
-                        if (cn.isBlank()) return@mapNotNull null
-                        PornhwaDbCharacter(
-                            name = cn,
-                            imageUrl = co.optString("image").takeIf { it.isNotBlank() },
-                            url = co.optInt("id").takeIf { it > 0 }?.let { "https://pornhwadb.com/character/$it" },
-                        )
-                    }
-                } ?: emptyList()
+                val sceneTags = (o.optJSONArray("tags")?.toStringList() ?: emptyList()) +
+                    (o.optJSONArray("sceneTags")?.toStringList() ?: emptyList())
+                val sceneChars = parseCharactersArray(o.optJSONArray("characters") ?: o.optJSONArray("cast"))
+                    .filter { !it.name.isBogusCharacterName() }
+                    .distinctBy { it.name.lowercase() }
+                val typeText = o.optString("type").trim().ifBlank { o.optString("edition").trim() }
+                val uncensoredFlag = (o.has("uncensored") && !o.isNull("uncensored") && o.optBoolean("uncensored"))
                 val type = when {
-                    sceneTags.any { it.equals("uncensored", true) } || sceneName.contains("uncensored", true) -> "Uncensored"
-                    sceneTags.any { it.equals("standard", true) } || sceneName.contains("standard", true) -> "Standard"
+                    uncensoredFlag || typeText.equals("uncensored", true) ||
+                        sceneTags.any { it.equals("uncensored", true) } || sceneName.contains("uncensored", true) -> "Uncensored"
+                    typeText.equals("standard", true) ||
+                        sceneTags.any { it.equals("standard", true) } || sceneName.contains("standard", true) -> "Standard"
                     else -> null
                 }
                 val rSlug = readerSlug ?: slug
@@ -104,14 +94,46 @@ class PornhwaDbApi(
             }
         } ?: emptyList()
 
+        // Enrich chapter character images from the top-level cast when the chapter payload omits them.
+        val byName = characters.associateBy { it.name.lowercase() }
+        val enrichedChapters = chapters.map { scene ->
+            if (scene.characters.all { !it.imageUrl.isNullOrBlank() }) {
+                scene
+            } else {
+                scene.copy(
+                    characters = scene.characters.map { c ->
+                        val top = byName[c.name.lowercase()]
+                        if (c.imageUrl.isNullOrBlank() && top?.imageUrl != null) c.copy(imageUrl = top.imageUrl) else c
+                    },
+                )
+            }
+        }
+
         return PornhwaDbMetadata(
             title = title,
             url = url,
             rating = rating?.let { "$it / 5" },
-            tags = tags,
+            tags = tags.distinctBy { it.lowercase() },
             characters = characters,
-            chapters = chapters,
+            chapters = enrichedChapters,
         )
+    }
+
+    private fun parseCharactersArray(arr: JSONArray?): List<PornhwaDbCharacter> {
+        if (arr == null) return emptyList()
+        return (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val name = o.optString("name").trim()
+            if (name.isBlank()) return@mapNotNull null
+            val image = listOf("image", "imageUrl", "avatar", "cover")
+                .map { o.optString(it) }
+                .firstOrNull { it.isNotBlank() }
+            PornhwaDbCharacter(
+                name = name,
+                imageUrl = image,
+                url = o.optInt("id").takeIf { it > 0 }?.let { "https://pornhwadb.com/character/$it" },
+            )
+        }
     }
 
     private fun JSONArray.toStringList(): List<String> =

@@ -14,7 +14,7 @@ class PornhwaDbMetadataService(
         if (apiKey.isNotBlank()) {
             runCatching {
                 PornhwaDbApi(client, apiKey).getPornhwa(slug, readerSeriesId, readerSlug)
-            }.getOrNull()?.let { return it }
+            }.getOrNull()?.let { return cache(sanitize(it)) }
         }
         // SSR fallback (public page).
         return runCatching {
@@ -25,16 +25,44 @@ class PornhwaDbMetadataService(
                 val html = resp.body?.string().orEmpty()
                 PornhwaDbHtmlParser.parseMetadata(html, url)
             }
-        }.getOrNull()
+        }.getOrNull()?.let { cache(sanitize(it)) }
     }
 
     fun fetchById(id: Int, slugHint: String? = null, readerSeriesId: String? = null): PornhwaDbMetadata? {
         if (apiKey.isNotBlank()) {
             runCatching {
                 PornhwaDbApi(client, apiKey).getPornhwa(id, readerSeriesId, slugHint)
-            }.getOrNull()?.let { return it }
+            }.getOrNull()?.let { return cache(sanitize(it)) }
         }
         val slug = slugHint ?: return null
         return fetchBySlug(slug, readerSeriesId, slugHint)
+    }
+
+    private fun cache(meta: PornhwaDbMetadata): PornhwaDbMetadata {
+        PornhwaDbCache.put(meta)
+        return meta
+    }
+
+    private fun sanitize(meta: PornhwaDbMetadata): PornhwaDbMetadata {
+        val topChars = meta.characters
+            .filter { !it.name.isBogusCharacterName() }
+            .distinctBy { it.name.lowercase() }
+        val byName = topChars.associateBy { it.name.lowercase() }
+        return meta.copy(
+            tags = meta.tags.map { it.trim() }.filter { it.isNotBlank() }.distinctBy { it.lowercase() },
+            characters = topChars,
+            chapters = meta.chapters.map { scene ->
+                scene.copy(
+                    tags = scene.tags.map { it.trim() }.filter { it.isNotBlank() }.distinctBy { it.lowercase() },
+                    characters = scene.characters
+                        .filter { !it.name.isBogusCharacterName() }
+                        .distinctBy { it.name.lowercase() }
+                        .map { c ->
+                            val top = byName[c.name.lowercase()]
+                            if (c.imageUrl.isNullOrBlank() && top?.imageUrl != null) c.copy(imageUrl = top.imageUrl) else c
+                        },
+                )
+            },
+        )
     }
 }

@@ -620,26 +620,10 @@ class DetailsLoadUseCase @Inject constructor(
             org.skepsun.kototoro.parsers.model.ContentTag(title = tag, key = "pornhwadb:${tag.lowercase().replace(' ', '-')}", source = manga.source)
         } + manga.tags).distinctBy { it.title.lowercase() }.toSet()
 
-        val sceneByChapter = meta.chapters.mapNotNull { scene ->
-            val n = scene.chapterNumber ?: return@mapNotNull null
-            n to scene
-        }.groupBy({ it.first }, { it.second })
-
-        val mergedChapters = manga.chapters?.map { ch ->
-            val num = ch.number
-            val scenes = sceneByChapter[num] ?: sceneByChapter.entries.firstOrNull { kotlin.math.abs(it.key - num) < 0.01f }?.value
-            if (scenes.isNullOrEmpty()) return@map ch
-            val scene = scenes.first()
-            val tagText = scene.tags.take(4).joinToString(", ")
-            val charText = scene.characters.take(3).joinToString(", ") { it.name }
-            val typeText = scene.type
-            val extra = listOfNotNull(typeText, tagText.takeIf { it.isNotBlank() }, charText.takeIf { it.isNotBlank() }.let { if (it == null) null else "Chars: $it" })
-                .joinToString(" • ")
-            ch.copy(
-                title = ch.title ?: scene.name,
-                scanlator = (listOfNotNull(ch.scanlator?.takeIf { it.isNotBlank() }, extra.takeIf { it.isNotBlank() })).joinToString(" | ").ifBlank { ch.scanlator },
-            )
-        } ?: manga.chapters
+        // Scene tags/characters are attached to chapter rows from PornhwaDbCache by the
+        // chapter-list pipeline; keep the media source's own chapter titles/scanlators intact.
+        org.skepsun.kototoro.details.data.pornhwadb.PornhwaDbCache.put(meta)
+        val mergedChapters = manga.chapters
 
         val mergedDescription = buildString {
             append(meta.descriptionLike())
@@ -667,7 +651,7 @@ class DetailsLoadUseCase @Inject constructor(
         }
         if (characters.isNotEmpty()) {
             if (isNotEmpty()) append('\n')
-            append("Characters: ").append(characters.take(12).joinToString { it.name })
+            append("Characters: ").append(characters.filter { !org.skepsun.kototoro.details.data.pornhwadb.isBogusCharacterName(it.name) }.take(12).joinToString { it.name })
         }
         if (chapters.isNotEmpty()) {
             if (isNotEmpty()) append('\n')

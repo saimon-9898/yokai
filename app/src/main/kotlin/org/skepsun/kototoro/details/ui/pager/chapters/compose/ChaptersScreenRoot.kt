@@ -4,6 +4,9 @@ import android.view.View
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.Surface
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -90,6 +93,11 @@ fun ChaptersScreenRoot(
     val chapters by viewModel.chapters.collectAsStateWithLifecycle(initialValue = emptyList())
     val selectedBranch by viewModel.selectedBranch.collectAsStateWithLifecycle(initialValue = null)
     val contentDetails by viewModel.mangaDetails.collectAsStateWithLifecycle(initialValue = null)
+    val pornhwaFilter by viewModel.pornhwaFilter.collectAsStateWithLifecycle(
+        initialValue = ChaptersPagesViewModel.PornhwaChapterFilter(),
+    )
+    val pornhwaMetaLoading by viewModel.pornhwaMetaLoading.collectAsStateWithLifecycle(initialValue = false)
+    var pornhwaMultiSelect by remember { mutableStateOf(false) }
     val contentType = contentDetails?.toContent()?.source?.getContentType()
     val canTranslateChapters = contentType != ContentType.VIDEO && contentType != ContentType.HENTAI_VIDEO
     // Super resolution upscales page images, so it only applies to downloaded image chapters.
@@ -397,6 +405,71 @@ fun ChaptersScreenRoot(
         )
     }
 
+        val pornhwaLeadingContent: (@Composable () -> Unit)? =
+            if (pornhwaFilter.isActive || pornhwaMetaLoading) {
+                {
+                    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+                        if (pornhwaFilter.isActive) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                pornhwaFilter.characters.forEach { name ->
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = MaterialTheme.colorScheme.primaryContainer,
+                                        modifier = Modifier.clickable { viewModel.togglePornhwaCharacter(name) },
+                                    ) {
+                                        Text(name, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp), style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
+                                pornhwaFilter.tags.forEach { tag ->
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = MaterialTheme.colorScheme.tertiaryContainer,
+                                        modifier = Modifier.clickable { viewModel.togglePornhwaTag(tag) },
+                                    ) {
+                                        Text(tag, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp), style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                                Text("${chapters.size} chapters", style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
+                                if (pornhwaMultiSelect) {
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.clickable { pornhwaMultiSelect = false },
+                                    ) {
+                                        Text("✅", modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp), style = MaterialTheme.typography.labelMedium)
+                                    }
+                                }
+                                Text(
+                                    "Reset",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.clickable {
+                                        viewModel.clearPornhwaFilter()
+                                        pornhwaMultiSelect = false
+                                    }.padding(horizontal = 12.dp, vertical = 8.dp),
+                                )
+                            }
+                        }
+                        if (pornhwaMetaLoading) {
+                            repeat(3) {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant,
+                                    modifier = Modifier.fillMaxWidth().height(36.dp).padding(vertical = 4.dp),
+                                ) {}
+                            }
+                        }
+                    }
+                }
+            } else {
+                null
+            }
+
         ChaptersScreen(
             requestInitialFocus = requestInitialFocus,
             items = collapsedChapters,
@@ -491,6 +564,19 @@ fun ChaptersScreenRoot(
         onSelectionActionClick = handleSelectionAction,
         onClearSelection = { selectedItemIds.clear() },
         dragModifier = dragModifier,
+        pornhwaLeadingContent = pornhwaLeadingContent,
+        pornhwaSelectedTags = pornhwaFilter.tags,
+        pornhwaSelectedCharacters = pornhwaFilter.characters,
+        onPornhwaTagClick = { tag -> viewModel.togglePornhwaTag(tag) },
+        onPornhwaTagLongClick = { tag ->
+            pornhwaMultiSelect = true
+            viewModel.togglePornhwaTag(tag)
+        },
+        onPornhwaCharacterClick = { name -> viewModel.togglePornhwaCharacter(name) },
+        onPornhwaCharacterLongClick = { name ->
+            pornhwaMultiSelect = true
+            viewModel.togglePornhwaCharacter(name)
+        },
     )
 }
 

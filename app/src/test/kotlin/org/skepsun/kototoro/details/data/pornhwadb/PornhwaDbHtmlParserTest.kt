@@ -47,4 +47,52 @@ class PornhwaDbHtmlParserTest {
             url,
         )
     }
+
+    @Test
+    fun `cast strip characters parsed and bogus Characters link excluded`() {
+        val html = """
+            <html><head><meta property="og:title" content="Secret Class" /></head><body>
+              <h1>Secret Class</h1>
+              <a href="/characters">Characters</a>
+              <ul class="cast-strip" id="cast-list">
+                <li><article class="character-tile"><span class="portrait"><img src="https://img.pornhwadb.com/daeho.webp" /></span><h3><a href="/series/16/secret-class?character=Oh+Dae-Ho#chapters">Oh Dae-Ho</a></h3></article></li>
+                <li><article class="character-tile"><span class="portrait"><img src="https://img.pornhwadb.com/eunae.webp" /></span><h3><a href="/series/16/secret-class?character=Jong+Eun-Ae#chapters">Jong Eun-Ae</a></h3></article></li>
+              </ul>
+              <figure class="scene-timeline"><ol>
+                <li data-scenes="1"><a href="/series/16/secret-class?chapter=3#jumped" title="Ch. 3: Blowjob, Cumshot, Facial, Handjob"><span>Chapter 3</span></a></li>
+              </ol></figure>
+              <a href="https://pornhwareader.com/series/16/secret-class/chapter-3">Chapter 3</a>
+            </body></html>
+        """.trimIndent()
+
+        val meta = PornhwaDbHtmlParser.parseMetadata(html, "https://pornhwadb.com/pornhwa/191/secret-class")
+
+        requireNotNull(meta)
+        assertEquals(listOf("Oh Dae-Ho", "Jong Eun-Ae"), meta.characters.map { it.name })
+        assertEquals("https://img.pornhwadb.com/daeho.webp", meta.characters[0].imageUrl)
+        val ch3 = meta.chapters.first { it.chapterNumber == 3f }
+        assertEquals(listOf("Blowjob", "Cumshot", "Facial", "Handjob"), ch3.tags)
+
+        val pornhwaMeta = meta.metaFor(3f)
+        requireNotNull(pornhwaMeta)
+        assertTrue(pornhwaMeta.matches(setOf("blowjob"), emptySet()))
+        assertTrue(!pornhwaMeta.matches(setOf("Threesome"), emptySet()))
+    }
+
+    @Test
+    fun `cache is keyed by normalized title`() {
+        PornhwaDbCache.clear()
+        val meta = PornhwaDbMetadata(
+            title = "Secret Class",
+            url = "https://pornhwadb.com/pornhwa/191/secret-class",
+            chapters = listOf(
+                PornhwaDbChapterScene(name = "Chapter 321", chapterNumber = 321f, tags = listOf("Creampie")),
+            ),
+        )
+        PornhwaDbCache.put(meta)
+        assertEquals(meta, PornhwaDbCache.get("secret class"))
+        assertEquals(meta, PornhwaDbCache.get("  Secret-Class "))
+        assertEquals(listOf("Creampie"), PornhwaDbCache.metaFor("Secret Class", 321f)?.tags)
+        PornhwaDbCache.clear()
+    }
 }

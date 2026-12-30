@@ -49,6 +49,16 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.layout.ContentScale
+import coil3.compose.AsyncImage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.skepsun.kototoro.details.data.pornhwadb.PornhwaChapterSelection
+import org.skepsun.kototoro.details.data.pornhwadb.PornhwaDbCache
+import org.skepsun.kototoro.details.data.pornhwadb.PornhwaDbMetadataService
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -253,6 +263,9 @@ internal data class ComposeReaderChromeState(
     val toolsVisible: Boolean = false,
     val chaptersVisible: Boolean = false,
     val chapterPanel: ReaderChapterPanelUiState = ReaderChapterPanelUiState(),
+    /** Current manga title + chapter number for the PornhwaDB characters overlay (empty when unknown). */
+    val pornhwaMangaTitle: String = "",
+    val pornhwaChapterNumber: Float? = null,
 )
 
 @Immutable
@@ -670,6 +683,23 @@ internal fun ComposeReaderActivityScaffold(
                 } else Modifier,
                 defaultFocusRequester = defaultFocusRequester,
                 onFocusChanged = { topBarHasFocus = it },
+            )
+        }
+
+        AnimatedVisibility(
+            visible = state.controlsVisible && !expandedPanelVisible && state.pornhwaMangaTitle.isNotBlank(),
+            enter = fadeIn().whenReaderAnimationsEnabled(!state.eInkModeEnabled),
+            exit = fadeOut().whenReaderAnimationsEnabled(!state.eInkModeEnabled),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .windowInsetsPadding(stableBackInsets.only(WindowInsetsSides.Top))
+                .padding(top = 68.dp, start = 12.dp, end = 12.dp)
+                .fillMaxWidth(),
+        ) {
+            ReaderPornhwaCharactersBar(
+                mangaTitle = state.pornhwaMangaTitle,
+                chapterNumber = state.pornhwaChapterNumber,
+                onNavigate = { callbacks.actions.onPages() },
             )
         }
 
@@ -1644,4 +1674,174 @@ private fun ReaderControlFloatingButton(
         onClick = onClick,
         onLongClick = onLongClick,
     )
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ReaderPornhwaCharactersBar(
+    mangaTitle: String,
+    chapterNumber: Float?,
+    onNavigate: () -> Unit,
+) {
+    if (mangaTitle.isBlank()) return
+    val cacheVersion by PornhwaDbCache.version.collectAsState()
+    var loading by remember(mangaTitle, chapterNumber) {
+        mutableStateOf(PornhwaDbCache.metaFor(mangaTitle, chapterNumber) == null)
+    }
+    LaunchedEffect(mangaTitle, chapterNumber) {
+        if (PornhwaDbCache.metaFor(mangaTitle, chapterNumber) == null) {
+            loading = true
+            try {
+                val slug = mangaTitle.lowercase()
+                    .replace(Regex("""[^a-z0-9\s-]"""), "")
+                    .trim()
+                    .replace(Regex("""\s+"""), "-")
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        PornhwaDbMetadataService(okhttp3.OkHttpClient.Builder().build())
+                            .fetchBySlug(slug, readerSlug = slug)
+                    }.getOrNull()
+                }
+            } finally {
+                loading = false
+            }
+        }
+    }
+    @Suppress("UNUSED_EXPRESSION")
+    cacheVersion
+    val meta = remember(mangaTitle, chapterNumber, cacheVersion) {
+        PornhwaDbCache.metaFor(mangaTitle, chapterNumber)
+    }
+    var selectedCharacters by remember(mangaTitle, chapterNumber) { mutableStateOf(setOf<String>()) }
+    var selectedTags by remember(mangaTitle, chapterNumber) { mutableStateOf(setOf<String>()) }
+    var multiSelect by remember(mangaTitle, chapterNumber) { mutableStateOf(false) }
+
+    if (meta == null) {
+        if (!loading) return
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(vertical = 4.dp),
+        ) {
+            repeat(3) {
+                Surface(shape = RoundedCornerShape(999.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
+                    Text("          ", modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
+                }
+            }
+        }
+        return
+    }
+    if (meta.characters.isEmpty() && meta.tags.isEmpty()) return
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            items(meta.characters, key = { "pc_" + it.name }) { c ->
+                val selected = selectedCharacters.any { it.equals(c.name, ignoreCase = true) }
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                    modifier = Modifier.combinedClickable(
+                        onClick = {
+                            selectedCharacters = if (selected) {
+                                selectedCharacters.filterNot { it.equals(c.name, true) }.toSet()
+                            } else {
+                                selectedCharacters + c.name
+                            }
+                        },
+                        onLongClick = {
+                            multiSelect = true
+                            selectedCharacters = if (selected) {
+                                selectedCharacters.filterNot { it.equals(c.name, true) }.toSet()
+                            } else {
+                                selectedCharacters + c.name
+                            }
+                        },
+                    ),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier.padding(start = 4.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
+                    ) {
+                        if (!c.imageUrl.isNullOrBlank()) {
+                            AsyncImage(
+                                model = c.imageUrl,
+                                contentDescription = c.name,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.size(32.dp).clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                            )
+                        }
+                        Text(c.name, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (selected) Text("✓", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+            }
+            items(meta.tags.take(8), key = { "pt_" + it.lowercase() }) { tag ->
+                val selected = selectedTags.any { it.equals(tag, ignoreCase = true) }
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.tertiaryContainer,
+                    modifier = Modifier.combinedClickable(
+                        onClick = {
+                            selectedTags = if (selected) selectedTags.filterNot { it.equals(tag, true) }.toSet() else selectedTags + tag
+                        },
+                        onLongClick = {
+                            multiSelect = true
+                            selectedTags = if (selected) selectedTags.filterNot { it.equals(tag, true) }.toSet() else selectedTags + tag
+                        },
+                    ),
+                ) {
+                    Text(
+                        if (selected) "$tag ✓" else tag,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1,
+                    )
+                }
+            }
+            if (selectedCharacters.isNotEmpty() || selectedTags.isNotEmpty()) {
+                item(key = "pornhwa_confirm") {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(44.dp).clickable {
+                            PornhwaChapterSelection.set(selectedTags, selectedCharacters)
+                            multiSelect = false
+                            onNavigate()
+                        },
+                    ) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                            Text("✅", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+                item(key = "pornhwa_reset") {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        modifier = Modifier.size(40.dp).clickable {
+                            selectedCharacters = emptySet()
+                            selectedTags = emptySet()
+                            multiSelect = false
+                            PornhwaChapterSelection.clear()
+                        },
+                    ) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                            Text("×", style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

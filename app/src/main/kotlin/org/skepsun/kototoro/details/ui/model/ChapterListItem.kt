@@ -20,6 +20,10 @@ data class ChapterListItem(
     val isDimmed: Boolean = (flags and FLAG_UNREAD) == 0.toByte(),
     /** Used for local stats only. Keep the original chapter URL for playback and downloads. */
     val videoStatsUri: String? = null,
+    /** PornhwaDB scene metadata for this chapter (tags/characters/type), empty for non-pornhwa titles. */
+    val pornhwaTags: List<String> = emptyList(),
+    val pornhwaCharacters: List<org.skepsun.kototoro.details.data.pornhwadb.PornhwaDbCharacter> = emptyList(),
+    val pornhwaType: String? = null,
 ) : ListModel {
 
     private var cachedTitle: String? = null
@@ -104,6 +108,9 @@ data class ChapterListItem(
             return super.getChangePayload(previousState)
         }
         if (isDimmed != previousState.isDimmed || videoStatsUri != previousState.videoStatsUri) return null
+        if (pornhwaTags != previousState.pornhwaTags ||
+            pornhwaCharacters != previousState.pornhwaCharacters ||
+            pornhwaType != previousState.pornhwaType) return null
         return if (chapter == previousState.chapter && flags != previousState.flags) {
             flags
         } else if (

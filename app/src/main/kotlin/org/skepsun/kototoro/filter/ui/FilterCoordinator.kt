@@ -111,8 +111,18 @@ class FilterCoordinator internal constructor(
     val dynamicFilterNodes: StateFlow<List<org.skepsun.kototoro.core.source.SourceFilterNode>> = _dynamicFilterNodes
     private val filterOptions: StateFlow<Result<ContentListFilterOptions>> = filterRefreshTrigger.flatMapLatest {
         flow {
+            // Dynamic nodes and legacy options are independent: a failure in either must
+            // not kill this flow (that left some sources with a permanently blank sheet).
+            val nodes = runCatchingCancellable { repository.getDynamicFilterNodes() }
+                .getOrDefault(emptyList())
+            _dynamicFilterNodes.value = nodes
             val result = runCatchingCancellable { repository.getFilterOptions() }
-            _dynamicFilterNodes.value = repository.getDynamicFilterNodes()
+            // getFilterOptions() may itself populate dynamic nodes (Mihon); re-read after it.
+            val refreshedNodes = runCatchingCancellable { repository.getDynamicFilterNodes() }
+                .getOrDefault(nodes)
+            if (refreshedNodes.isNotEmpty()) {
+                _dynamicFilterNodes.value = refreshedNodes
+            }
             emit(result)
         }
     }.stateIn(coroutineScope, SharingStarted.Eagerly, Result.success(ContentListFilterOptions()))
@@ -145,7 +155,7 @@ class FilterCoordinator internal constructor(
             availableItems = availableSortOrders,
             selectedItem = selected,
         )
-    }.stateIn(coroutineScope, SharingStarted.Lazily, FilterProperty.LOADING)
+    }.stateIn(coroutineScope, SharingStarted.Eagerly, FilterProperty.LOADING)
 
     val tags: StateFlow<FilterProperty<UiTagGroup>> = combine(
         filterOptions,
@@ -164,7 +174,7 @@ class FilterCoordinator internal constructor(
             },
             onFailure = { FilterProperty.error(it) },
         )
-    }.stateIn(coroutineScope, SharingStarted.Lazily, FilterProperty.LOADING)
+    }.stateIn(coroutineScope, SharingStarted.Eagerly, FilterProperty.LOADING)
 
     val tagsExcluded: StateFlow<FilterProperty<UiTagGroup>> =
         if (capabilities.isTagsExclusionSupported) {
@@ -185,7 +195,7 @@ class FilterCoordinator internal constructor(
                     },
                     onFailure = { FilterProperty.error(it) },
                 )
-            }.stateIn(coroutineScope, SharingStarted.Lazily, FilterProperty.LOADING)
+            }.stateIn(coroutineScope, SharingStarted.Eagerly, FilterProperty.LOADING)
         } else {
             MutableStateFlow(FilterProperty.EMPTY)
         }
@@ -199,7 +209,7 @@ class FilterCoordinator internal constructor(
                 availableItems = available,
                 selectedItems = setOfNotNull(selected.author),
             )
-        }.stateIn(coroutineScope, SharingStarted.Lazily, FilterProperty.LOADING)
+        }.stateIn(coroutineScope, SharingStarted.Eagerly, FilterProperty.LOADING)
     } else {
         MutableStateFlow(FilterProperty.EMPTY)
     }
@@ -219,7 +229,7 @@ class FilterCoordinator internal constructor(
                 FilterProperty.error(it)
             },
         )
-    }.stateIn(coroutineScope, SharingStarted.Lazily, FilterProperty.LOADING)
+    }.stateIn(coroutineScope, SharingStarted.Eagerly, FilterProperty.LOADING)
 
     val contentRating: StateFlow<FilterProperty<ContentRating>> = combine(
         filterOptions,
@@ -236,7 +246,7 @@ class FilterCoordinator internal constructor(
                 FilterProperty.error(it)
             },
         )
-    }.stateIn(coroutineScope, SharingStarted.Lazily, FilterProperty.LOADING)
+    }.stateIn(coroutineScope, SharingStarted.Eagerly, FilterProperty.LOADING)
 
     val contentTypes: StateFlow<FilterProperty<ContentType>> = combine(
         filterOptions,
@@ -253,7 +263,7 @@ class FilterCoordinator internal constructor(
                 FilterProperty.error(it)
             },
         )
-    }.stateIn(coroutineScope, SharingStarted.Lazily, FilterProperty.LOADING)
+    }.stateIn(coroutineScope, SharingStarted.Eagerly, FilterProperty.LOADING)
 
     val demographics: StateFlow<FilterProperty<Demographic>> = combine(
         filterOptions,
@@ -270,7 +280,7 @@ class FilterCoordinator internal constructor(
                 FilterProperty.error(it)
             },
         )
-    }.stateIn(coroutineScope, SharingStarted.Lazily, FilterProperty.LOADING)
+    }.stateIn(coroutineScope, SharingStarted.Eagerly, FilterProperty.LOADING)
 
     val locale: StateFlow<FilterProperty<Locale?>> = combine(
         filterOptions,
@@ -287,7 +297,7 @@ class FilterCoordinator internal constructor(
                 FilterProperty.error(it)
             },
         )
-    }.stateIn(coroutineScope, SharingStarted.Lazily, FilterProperty.LOADING)
+    }.stateIn(coroutineScope, SharingStarted.Eagerly, FilterProperty.LOADING)
 
     val originalLocale: StateFlow<FilterProperty<Locale?>> = if (capabilities.isOriginalLocaleSupported) {
         combine(
@@ -305,7 +315,7 @@ class FilterCoordinator internal constructor(
                     FilterProperty.error(it)
                 },
             )
-        }.stateIn(coroutineScope, SharingStarted.Lazily, FilterProperty.LOADING)
+        }.stateIn(coroutineScope, SharingStarted.Eagerly, FilterProperty.LOADING)
     } else {
         MutableStateFlow(FilterProperty.EMPTY)
     }
@@ -316,7 +326,7 @@ class FilterCoordinator internal constructor(
                 availableItems = listOf(YEAR_MIN, MAX_YEAR),
                 selectedItems = setOf(selected.year),
             )
-        }.stateIn(coroutineScope, SharingStarted.Lazily, FilterProperty.LOADING)
+        }.stateIn(coroutineScope, SharingStarted.Eagerly, FilterProperty.LOADING)
     } else {
         MutableStateFlow(FilterProperty.EMPTY)
     }
@@ -329,7 +339,7 @@ class FilterCoordinator internal constructor(
                 availableItems = listOf(YEAR_MIN, MAX_YEAR),
                 selectedItems = setOf(selected.yearFrom.ifZero { YEAR_MIN }, selected.yearTo.ifZero { MAX_YEAR }),
             )
-        }.stateIn(coroutineScope, SharingStarted.Lazily, FilterProperty.LOADING)
+        }.stateIn(coroutineScope, SharingStarted.Eagerly, FilterProperty.LOADING)
     } else {
         MutableStateFlow(FilterProperty.EMPTY)
     }
@@ -342,7 +352,7 @@ class FilterCoordinator internal constructor(
             availableItems = available,
             selectedItems = available.filterTo(mutableSetOf()) { it.id in selectedIds },
         )
-    }.stateIn(coroutineScope, SharingStarted.Lazily, FilterProperty.EMPTY)
+    }.stateIn(coroutineScope, SharingStarted.Eagerly, FilterProperty.EMPTY)
 
     fun applyDynamicFilterNodes(original: List<org.skepsun.kototoro.core.source.SourceFilterNode>, draft: List<org.skepsun.kototoro.core.source.SourceFilterNode>) {
         val (selectedKeys, excludedKeys) = org.skepsun.kototoro.core.source.MihonFilterRules.keysForDynamicChanges(

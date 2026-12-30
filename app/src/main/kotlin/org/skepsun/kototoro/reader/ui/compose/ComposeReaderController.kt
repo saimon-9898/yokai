@@ -343,6 +343,13 @@ internal class ComposeReaderController(
         chromeState = chromeState.copy(title = title, subtitle = subtitle)
     }
 
+    fun setPornhwaChapter(mangaTitle: String, chapterNumber: Float?) {
+        chromeState = chromeState.copy(
+            pornhwaMangaTitle = mangaTitle,
+            pornhwaChapterNumber = chapterNumber,
+        )
+    }
+
     fun setZoomVisible(visible: Boolean) {
         chromeState = chromeState.copy(zoomVisible = visible)
     }

@@ -4,6 +4,23 @@ import android.graphics.Bitmap
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -80,13 +97,21 @@ fun ChapterListCard(
     onTranslate: (() -> Unit)? = null,
     /** Falls back to the chapter's first page when the source gives it no artwork. */
     showFirstPageThumbnail: Boolean = false,
-) = SharedChapterListCard(
+    pornhwaSelectedTags: Set<String> = emptySet(),
+    pornhwaSelectedCharacters: Set<String> = emptySet(),
+    onPornhwaTagClick: (String) -> Unit = {},
+    onPornhwaTagLongClick: (String) -> Unit = onPornhwaTagClick,
+    onPornhwaCharacterClick: (String) -> Unit = {},
+    onPornhwaCharacterLongClick: (String) -> Unit = onPornhwaCharacterClick,
+) {
+    Column(modifier = modifier) {
+        SharedChapterListCard(
     item = item.cardData(),
     isSelected = isSelected,
     onClick = onClick,
     onLongClick = onLongClick,
     focusRequester = focusRequester,
-    modifier = modifier,
+    modifier = Modifier,
     // The row's click target stops before the trailing buttons, so on a television RIGHT steps from
     // the title onto the download / translate buttons instead of leaving the panel.
     focusModifier = Modifier.tvFocusable(shape = RoundedCornerShape(8.dp), borderWidth = 2.dp, addFocusTarget = false),
@@ -143,7 +168,94 @@ fun ChapterListCard(
     } else {
         null
     },
-)
+        )
+        if (item.pornhwaTags.isNotEmpty() || item.pornhwaCharacters.isNotEmpty() || item.pornhwaType != null) {
+            PornhwaMetaRow(
+                item = item,
+                selectedTags = pornhwaSelectedTags,
+                selectedCharacters = pornhwaSelectedCharacters,
+                onTagClick = onPornhwaTagClick,
+                onTagLongClick = onPornhwaTagLongClick,
+                onCharacterClick = onPornhwaCharacterClick,
+                onCharacterLongClick = onPornhwaCharacterLongClick,
+                compact = false,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun PornhwaMetaRow(
+    item: ChapterListItem,
+    selectedTags: Set<String>,
+    selectedCharacters: Set<String>,
+    onTagClick: (String) -> Unit,
+    onTagLongClick: (String) -> Unit,
+    onCharacterClick: (String) -> Unit,
+    onCharacterLongClick: (String) -> Unit,
+    compact: Boolean,
+) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, bottom = 8.dp),
+    ) {
+        item.pornhwaType?.let { type ->
+            Surface(shape = RoundedCornerShape(999.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
+                Text(type, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp), style = MaterialTheme.typography.labelSmall)
+            }
+        }
+        val chars = if (compact) item.pornhwaCharacters.take(2) else item.pornhwaCharacters.take(4)
+        chars.forEach { c ->
+            val selected = selectedCharacters.any { it.equals(c.name, ignoreCase = true) }
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                modifier = Modifier.combinedClickable(
+                    onClick = { onCharacterClick(c.name) },
+                    onLongClick = { onCharacterLongClick(c.name) },
+                ),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.padding(start = 4.dp, end = 8.dp, top = 3.dp, bottom = 3.dp),
+                ) {
+                    if (!c.imageUrl.isNullOrBlank()) {
+                        AsyncImage(
+                            model = c.imageUrl,
+                            contentDescription = c.name,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.size(if (compact) 18.dp else 24.dp).clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.surfaceVariant),
+                        )
+                    }
+                    Text(c.name, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                    if (selected) Text("✓", style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
+        val tags = if (compact) item.pornhwaTags.take(3) else item.pornhwaTags.take(6)
+        tags.forEach { tag ->
+            val selected = selectedTags.any { it.equals(tag, ignoreCase = true) }
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.tertiaryContainer,
+                modifier = Modifier.combinedClickable(
+                    onClick = { onTagClick(tag) },
+                    onLongClick = { onTagLongClick(tag) },
+                ),
+            ) {
+                Text(
+                    if (selected) "$tag ✓" else tag,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                    style = MaterialTheme.typography.labelSmall,
+                )
+            }
+        }
+    }
+}
 
 @Composable
 fun ChapterGridCard(
@@ -154,18 +266,40 @@ fun ChapterGridCard(
     focusRequester: FocusRequester? = null,
     modifier: Modifier = Modifier,
     showFirstPageThumbnail: Boolean = false,
-) = SharedChapterGridCard(
+    pornhwaSelectedTags: Set<String> = emptySet(),
+    pornhwaSelectedCharacters: Set<String> = emptySet(),
+    onPornhwaTagClick: (String) -> Unit = {},
+    onPornhwaTagLongClick: (String) -> Unit = onPornhwaTagClick,
+    onPornhwaCharacterClick: (String) -> Unit = {},
+    onPornhwaCharacterLongClick: (String) -> Unit = onPornhwaCharacterClick,
+) {
+    Column(modifier = modifier) {
+        SharedChapterGridCard(
     item = item.cardData(),
     isSelected = isSelected,
     onClick = onClick,
     onLongClick = onLongClick,
     focusRequester = focusRequester,
-    modifier = modifier,
+    modifier = Modifier,
     focusModifier = Modifier.tvFocusable(shape = RoundedCornerShape(8.dp), borderWidth = 3.dp, addFocusTarget = false),
     thumbnail = chapterThumbnail(item, showFirstPageThumbnail),
     thumbnailAspectRatio = chapterThumbnailAspectRatio(item),
     highlightCurrent = true,
-)
+        )
+        if (item.pornhwaTags.isNotEmpty() || item.pornhwaCharacters.isNotEmpty()) {
+            PornhwaMetaRow(
+                item = item,
+                selectedTags = pornhwaSelectedTags,
+                selectedCharacters = pornhwaSelectedCharacters,
+                onTagClick = onPornhwaTagClick,
+                onTagLongClick = onPornhwaTagLongClick,
+                onCharacterClick = onPornhwaCharacterClick,
+                onCharacterLongClick = onPornhwaCharacterLongClick,
+                compact = true,
+            )
+        }
+    }
+}
 
 @Composable
 private fun chapterThumbnail(

@@ -1555,6 +1555,7 @@ class ReaderActivity :
         updateTranslationToggleButton()
         if (uiState == null) {
             composeReaderController.setTitle(title.toString(), "")
+            composeReaderController.setPornhwaChapter("", null)
             composeReaderController.updateActions {
                 copy(sliderValue = 0f, sliderMax = 1, sliderEnabled = false)
             }
@@ -1563,6 +1564,7 @@ class ReaderActivity :
         val chapterTitle = uiState.getChapterTitle(resources)
         val chromeSubtitle = if (uiState.incognito) getString(R.string.incognito_mode) else chapterTitle
         composeReaderController.setTitle(title.toString(), chromeSubtitle)
+        composeReaderController.setPornhwaChapter(uiState.mangaName.orEmpty(), uiState.chapter.number)
         if (
             settings.isReaderChapterToastEnabled &&
             chapterTitle != previous?.getChapterTitle(resources) &&
