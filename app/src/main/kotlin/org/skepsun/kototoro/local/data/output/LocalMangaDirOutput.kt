@@ -1,6 +1,5 @@
 package org.skepsun.kototoro.local.data.output
 
-import com.github.tvbox.osc.base.App
 import com.hippo.unifile.UniFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
@@ -61,7 +60,7 @@ class LocalContentDirOutput(
             val tmp = File.createTempFile("cover_", SUFFIX_TMP, cacheDir)
             try {
                 file.inputStream().use { input -> tmp.outputStream().use(input::copyTo) }
-                rootFile.replaceChildWithSourceFile(tmp, name, App.getInstance().contentResolver)
+                rootFile.replaceChildWithSourceFile(tmp, name)
             } finally {
                 tmp.delete()
             }
@@ -244,7 +243,6 @@ class LocalContentDirOutput(
                 val actualName = rootFile.replaceChildWithSourceFile(
                     zip.file,
                     targetName,
-                    App.getInstance().contentResolver,
                 )
                 zip.file.delete()
                 actualName
@@ -271,7 +269,6 @@ class LocalContentDirOutput(
             val storedName = rootFile.replaceChildWithSourceFile(
                 sourceFile,
                 targetName,
-                App.getInstance().contentResolver,
             )
             rootFile.findFile(storedName)?.let { target ->
                 targetUri = runCatching { target.uri }.getOrNull()
@@ -323,7 +320,7 @@ class LocalContentDirOutput(
         val tmp = File.createTempFile("index_", SUFFIX_TMP, cacheDir)
         try {
             tmp.writeText(index.toString(), Charsets.UTF_8)
-            rootFile.replaceChildWithSourceFile(tmp, ENTRY_NAME_INDEX, App.getInstance().contentResolver)
+            rootFile.replaceChildWithSourceFile(tmp, ENTRY_NAME_INDEX)
         } finally {
             tmp.delete()
         }
@@ -402,7 +399,6 @@ class LocalContentDirOutput(
         val chapterFileName = rootFile.replaceChildWithSourceFile(
             epubFile,
             requestedEpubName,
-            App.getInstance().contentResolver,
         )
         val targetFile = rootFile.findFile(chapterFileName) ?: rootFile.createFileOrThrow(chapterFileName)
 

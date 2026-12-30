@@ -128,7 +128,6 @@ fun ContentResolver.openSourceCompat(uri: Uri): Source = openInputStreamCompat(u
 fun UniFile.replaceChildWithSourceFile(
     source: File,
     targetName: String,
-    resolver: ContentResolver,
 ): String {
     val tmpName = "$targetName.tmp"
     findFile(tmpName)?.delete()
@@ -158,14 +157,23 @@ fun UniFile.replaceChildWithSourceFile(
         }
     }
 
-    // SAF roots: delete-then-rename only after the tmp copy is complete.
-    val renamedName = runCatching {
-        findFile(targetName)?.delete()
-        val renamedUri = DocumentsContract.renameDocument(resolver, tmp.uri, targetName)
-            ?: return@runCatching null
-        runCatching { DocumentsContract.getDocumentId(renamedUri).substringAfterLast('/') }
-            .getOrNull()
+    // SAF roots: delete-then-rename only after the tmp copy is complete. The resolver is
+    // fetched lazily inside this branch (rather than passed by callers) so file-path roots —
+    // and plain-JVM unit tests built on UniFile.fromFile — never touch the Application singleton.
+    val resolver = runCatching {
+        com.github.tvbox.osc.base.App.getInstance().contentResolver
     }.getOrNull()
+    val renamedName = if (resolver != null) {
+        runCatching {
+            findFile(targetName)?.delete()
+            val renamedUri = DocumentsContract.renameDocument(resolver, tmp.uri, targetName)
+                ?: return@runCatching null
+            runCatching { DocumentsContract.getDocumentId(renamedUri).substringAfterLast('/') }
+                .getOrNull()
+        }.getOrNull()
+    } else {
+        null
+    }
     if (renamedName == targetName) {
         return targetName
     }

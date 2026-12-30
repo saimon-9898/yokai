@@ -1,7 +1,6 @@
 package org.skepsun.kototoro.local.data.output
 
 import androidx.annotation.WorkerThread
-import com.github.tvbox.osc.base.App
 import com.hippo.unifile.UniFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
@@ -112,7 +111,6 @@ class LocalContentZipOutput(
                 parent.replaceChildWithSourceFile(
                     output.file,
                     targetName,
-                    App.getInstance().contentResolver,
                 )
             } else {
                 output.file.inputStream().use { input -> rootFile.openOutputStream().use(input::copyTo) }
@@ -188,7 +186,6 @@ class LocalContentZipOutput(
                         parent.replaceChildWithSourceFile(
                             localFile,
                             targetName,
-                            App.getInstance().contentResolver,
                         )
                     } else {
                         localFile.inputStream().use { input -> file.openOutputStream().use(input::copyTo) }
