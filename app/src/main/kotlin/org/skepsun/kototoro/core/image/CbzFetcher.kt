@@ -14,6 +14,7 @@ import okio.Path.Companion.toOkioPath
 import okio.Path.Companion.toPath
 import okio.Buffer
 import okio.FileSystem
+import okio.buffer
 import okio.openZip
 import org.skepsun.kototoro.core.util.ContentZipArchive
 import org.skepsun.kototoro.core.util.MimeTypes
