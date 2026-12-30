@@ -114,6 +114,10 @@ jobs:
     # Release assets live in separate storage from Actions artifacts (whose free-plan
     # quota is exhausted on this account), so publish the APK there as the reliable copy.
     - name: Publish APK as release asset
+      # Only the dynamic branch publishes to the live debug-update channel. A manual
+      # dispatch on a feature branch is for compile/assemble validation and must not
+      # replace the APK installed by polling users.
+      if: github.ref == 'refs/heads/dynamic'
       env:
         GH_TOKEN: ${{ github.token }}
       run: |
