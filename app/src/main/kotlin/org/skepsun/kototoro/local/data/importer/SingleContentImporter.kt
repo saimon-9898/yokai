@@ -22,6 +22,7 @@ import org.skepsun.kototoro.local.data.LocalStorageManager
 import org.skepsun.kototoro.local.data.LocalStorageRoot
 import org.skepsun.kototoro.local.data.hasZipExtension
 import org.skepsun.kototoro.local.data.input.LocalContentParser
+import org.skepsun.kototoro.local.data.output.openInputStreamCompat
 import org.skepsun.kototoro.local.domain.model.LocalContent
 import java.io.File
 import java.io.IOException
